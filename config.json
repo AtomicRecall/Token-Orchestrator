@@ -1,0 +1,85 @@
+{
+  "port": 8777,
+  "claude_exe": "C:\\Users\\Poop God\\.local\\bin\\claude.exe",
+  "claude_model": "",
+  "offload_ps1": "C:\\Users\\Poop God\\offload\\offload.ps1",
+  "plan_template": "C:\\Users\\Poop God\\offload\\templates\\PLAN.template.md",
+  "atomic_api": "http://127.0.0.1:1337/v1",
+  "atomic_exe": "E:\\Atomic Chat\\Atomic-Chat.exe",
+  "local_model": "AtomicChat/Inkling-2-Mini-Uncensored-AD-IQ4_XS",
+  "atomic_wait_s": 180,
+  "local": {
+    "mode": "llama",
+    "name": "Inkling",
+    "color": "#2ff3e0",
+    "api": "http://127.0.0.1:1337/v1",
+    "model": "AtomicChat/Inkling-2-Mini-Uncensored-AD-IQ4_XS",
+    "llama_server": "C:\\Users\\Poop God\\AppData\\Roaming\\Atomic Chat\\data\\llamacpp-upstream\\backends\\b13494\\win-cuda-13.5-x64\\build\\bin\\llama-server.exe",
+    "gguf": "C:\\Users\\Poop God\\AppData\\Roaming\\Atomic Chat\\data\\llamacpp\\models\\AtomicChat\\Inkling-2-Mini-Uncensored-AD-IQ4_XS\\model.gguf",
+    "port": 1337,
+    "context": 131072,
+    "args": [
+      "--jinja",
+      "-ngl",
+      "-1",
+      "--flash-attn",
+      "auto",
+      "--cont-batching",
+      "--parallel",
+      "1",
+      "-kvu",
+      "--no-reasoning-preserve",
+      "--n-predict",
+      "16384",
+      "--reasoning-budget",
+      "8192",
+      "--fit",
+      "on",
+      "--fit-ctx",
+      "131072",
+      "--fit-target",
+      "2048"
+    ],
+    "wait_s": 240
+  },
+  "projects": [
+    "E:\\GithubRepos\\CS2WillyExposerLocalEdition"
+  ],
+  "brain_files": [
+    "Brain.md",
+    "STATE.md"
+  ],
+  "watch_claude_memory": true,
+  "max_offload_runs": 2,
+  "build_after": {
+    "E:\\GithubRepos\\CS2WillyExposerLocalEdition": ".venv\\Scripts\\python -m services.viewer demos --image assets\\nuke.png --out viewer.html"
+  },
+  "watch_outside": true,
+  "outside_idle_min": 20,
+  "planner": {
+    "kind": "cloud",
+    "name": "NVIDIA",
+    "color": "#76b900",
+    "preset": "nvidia",
+    "base_url": "https://integrate.api.nvidia.com/v1",
+    "model": "qwen/qwen4-35b-a3b",
+    "key_env": "NVIDIA_API_KEY",
+    "temperature": null,
+    "max_steps": 15,
+    "turn_budget": 60000,
+    "price_in": null,
+    "price_out": null
+  },
+  "allowed_tools": [
+    "Read",
+    "Grep",
+    "Glob",
+    "LS",
+    "Edit(./**)",
+    "Write(./**)",
+    "Bash(git status:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(git ls-files:*)"
+  ]
+}

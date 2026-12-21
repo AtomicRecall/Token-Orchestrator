@@ -1,0 +1,14 @@
+{
+  "name": "token-orchestrator-desktop",
+  "productName": "Token Orchestrator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Token Orchestrator in its own window (Electron/Chromium)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}

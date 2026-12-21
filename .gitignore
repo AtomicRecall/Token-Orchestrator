@@ -1,0 +1,4 @@
+# runtime data: thread logs, saved API keys, planner history
+state/
+__pycache__/
+desktop/node_modules/

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="hall">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token Orchestrator</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<script>/* apply the saved mood before first paint */
+try { const t = localStorage.getItem('to-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200..600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="hud">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+      <path d="M4 21V9a8 8 0 0 1 16 0v12"/><path d="M8 21V10a4 4 0 0 1 8 0v11"/><path d="M2 21h20"/>
+    </svg>
+    <b>Token</b><span>orchestrator</span>
+  </div>
+
+  <div class="proj">
+    <label for="projSel">Project</label>
+    <select id="projSel"></select>
+    <button id="projAdd" class="iconbtn sm" title="Add a project folder">+</button>
+  </div>
+
+  <div class="pills">
+    <div class="pill" id="pOrch"><i></i>Orchestrator <span>idle</span></div>
+    <div class="pill planner" id="pClaude" title="Planner settings"><i></i><b class="pn">Claude</b> <span>idle</span></div>
+    <div class="pill planner" id="pLocal" title="Local coder settings"><i></i><b class="ln">Inkling</b> <span>…</span></div>
+    <div class="pill" id="pCheck"><i></i>Check <span>—</span></div>
+  </div>
+
+  <div class="metrics">
+    <div class="opt"><label><b class="pn">Claude</b> in</label><span id="mIn">0</span></div>
+    <div><label><b class="pn">Claude</b> out</label><span id="mOut">0</span></div>
+    <div class="opt"><label>Local ≈ tokens</label><span id="mLocal">0</span></div>
+    <div id="mCostBox" title="What these planner turns would cost on the API."><label>API ≈ cost</label><span id="mCost">$0.00</span></div>
+    <div class="k"><label>Knowledge</label><span id="mBrain">0</span></div>
+  </div>
+
+  <div class="actions">
+    <button id="btnTheme" class="iconbtn" title="Switch mood: hall / plaster">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+    <button id="btnSound" class="iconbtn" title="Sounds on / off">
+      <svg class="on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+      <svg class="off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+    </button>
+    <button id="btnSettings" class="iconbtn" title="Settings: the planner (Claude or another cloud AI) and the local coder">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+    <button id="btnNew" class="ghost" title="Start a fresh planner conversation">New thread</button>
+  </div>
+
+  <div class="winctl" id="winctl" hidden>
+    <button id="winMin" title="Minimise" aria-label="Minimise"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6.5h8" stroke="currentColor" stroke-width="1.3"/></svg></button>
+    <button id="winClose" class="x" title="Close Token Orchestrator" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <section id="stage">
+    <!-- short 3D hallway: planes in CSS perspective, columns added by app.js (direct children, far to near) -->
+    <div id="hall" aria-hidden="true">
+      <div class="pl back marble"></div>
+      <div class="pl ceil"></div>
+      <div class="pl floor marble"></div>
+      <div class="pl wall l marble"></div>
+      <div class="pl wall r marble"></div>
+      <div class="fog"></div>
+      <div class="spot"></div>
+    </div>
+    <div id="pedestal" aria-hidden="true">
+      <div class="cyl slab"><div class="side marble"></div><div class="face marble"></div><div class="pool"></div></div>
+      <div class="cyl drum"><div class="side marble"></div></div>
+      <div class="cyl plinth"><div class="side marble"></div><div class="face"></div></div>
+      <div class="cyl step"><div class="side marble"></div><div class="face"></div></div>
+      <div class="reflect"></div>
+    </div>
+
+    <canvas id="net"></canvas>
+    <div id="tip" hidden></div>
+    <div id="sim" hidden>Simulation · no tokens</div>
+    <div id="boot" hidden>
+      <div class="bcard marble">
+        <div class="bt">Initializing the neural link</div>
+        <div class="bsub" id="bootSub">starting every system the orchestrator needs…</div>
+        <div id="bootItems"></div>
+        <div class="bact" id="bootAct" hidden>
+          <button id="bootSettings" class="ghost">Planner settings</button>
+          <button id="bootRetry" class="ghost">Retry</button>
+          <button id="bootHide" class="ghost">Continue anyway</button>
+        </div>
+      </div>
+    </div>
+    <div id="legend">
+      <span><i style="--c:#8fb3ff"></i>you</span>
+      <span><i style="--c:#a98bff"></i>orchestrator</span>
+      <span id="lgPlanner"><i style="--c:var(--claude)"></i><b class="pn">Claude</b></span>
+      <span><i style="--c:var(--local)"></i><b class="ln">Inkling</b></span>
+      <span><i style="--c:#ff4fd8"></i>brain</span>
+      <span><i class="dash" style="--c:#e8c39e"></i>outside session</span>
+      <span><i class="ring" style="--c:#b5aa9d"></i>file read</span>
+      <span><i style="--c:#b5aa9d"></i>file written</span>
+    </div>
+    <div id="flow" aria-live="polite"></div>
+    <form id="composer" autocomplete="off">
+      <div id="progress" hidden><div class="pbar"><i></i></div><span class="plabel"></span><span class="ppct"></span></div>
+      <div id="attachRow" hidden></div>
+      <div class="cwrap">
+        <button type="button" id="btnAttach" class="attach" title="Attach files or pictures (or drop them here, or paste a picture)" aria-label="Attach files">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l9.2-9.2a3.7 3.7 0 015.2 5.2l-9.2 9.2a1.8 1.8 0 01-2.6-2.6l8.5-8.5"/></svg>
+        </button>
+        <input type="file" id="fileInput" multiple hidden>
+        <textarea id="prompt" rows="1" placeholder="Ask for a feature…  the planner plans it, the local coder builds it"></textarea>
+        <div class="cbtns">
+          <button type="submit" id="btnSend" class="cta">Transmit <span class="o">→</span></button>
+          <button type="button" id="btnStop" class="cta danger" hidden>Stop <span class="o">■</span></button>
+        </div>
+      </div>
+    </form>
+    <div id="dropZone" hidden><div><b>Drop to attach</b><span>files and pictures go to the planner with your next message</span></div></div>
+  </section>
+
+  <aside id="panel">
+    <nav>
+      <button data-tab="stream" class="on">Stream</button>
+      <button data-tab="brain">Brain</button>
+      <button data-tab="plan">PLAN.md</button>
+      <button data-tab="tasks" title="Claude Code sessions and offload runs started outside this app">Tasks <em id="taskCount">0</em></button>
+      <button id="btnHistory" class="hist" title="Show every notification of this thread">History <em id="histCount">0</em></button>
+    </nav>
+    <div id="tab-stream" class="tab on">
+      <div id="stream"></div>
+      <button id="jump" hidden>↓ Live</button>
+    </div>
+    <div id="tab-brain" class="tab glass">
+      <div id="brainSetup" hidden></div>
+      <div class="sect">Knowledge files</div>
+      <div id="brainFiles"></div>
+      <div class="sect">New knowledge</div>
+      <div id="brainFeed"><div class="empty">Nothing learned yet in this thread.</div></div>
+      <div class="sect">Contents</div>
+      <div id="brainText"></div>
+    </div>
+    <div id="tab-tasks" class="tab glass">
+      <div class="sect tasks-head">Running outside this app
+        <label class="sw" title="Watch Claude Code sessions and offload runs started elsewhere (read-only)"><input type="checkbox" id="outsideOn" checked><i></i>watch</label>
+      </div>
+      <div class="tasks-note">Claude Code sessions (desktop app, CLI, IDE) and offload.ps1 runs that were not started here. Read-only: the app only watches them.</div>
+      <div id="tasksList"><div class="empty">Nothing running outside right now.</div></div>
+    </div>
+    <div id="tab-plan" class="tab glass">
+      <div id="planView" class="md"><div class="empty">No PLAN.md yet.</div></div>
+    </div>
+  </aside>
+
+  <!-- planner settings -->
+  <div id="settings" class="modal" hidden>
+    <form id="setForm" class="mcard marble" autocomplete="off">
+      <div class="mtabs"><button type="button" class="on">Planner</button><button type="button" data-go="local">Local coder</button></div>
+      <div class="bt">Planner</div>
+      <div class="bsub">Who reads your request and writes PLAN.md for the local coder. The local coder still does the coding.
+        Claude Code runs through the <code>claude</code> CLI (no Claude app needed).</div>
+      <div class="seg" id="setKind">
+        <button type="button" data-kind="claude"><b>Claude Code</b><small>CLI · uses your Claude sign-in</small></button>
+        <button type="button" data-kind="cloud"><b>Other cloud AI</b><small>any OpenAI-compatible API</small></button>
+      </div>
+      <div class="fgrid">
+        <label class="f cloud-only">Provider<select id="setPreset"></select></label>
+        <label class="f">Name shown<input id="setName" maxlength="24" required></label>
+        <label class="f">Colour<span class="crow"><input id="setColor" type="color"><span id="setSwatch" class="swatch"><i></i><b></b></span></span></label>
+        <label class="f wide cloud-only">Base URL<input id="setBase" placeholder="https://api.example.com/v1" spellcheck="false"></label>
+        <label class="f wide">Model<span class="crow"><input id="setModel" list="setModels" spellcheck="false"><button type="button" id="setLoad" class="ghost sm cloud-only">Load list</button></span><datalist id="setModels"></datalist></label>
+        <div class="f wide cloud-only freeonly"><label class="chk"><input type="checkbox" id="setFreeOnly" checked> Only free models that work with this app</label><span id="setFreeNote" class="hint"></span></div>
+        <label class="f wide cloud-only">API key<input id="setKey" type="password" spellcheck="false" autocomplete="new-password"><span class="hint" id="setKeyHint"></span></label>
+        <label class="f wide cloud-only">Or read the key from this environment variable<input id="setEnv" spellcheck="false"></label>
+        <label class="f cloud-only half">$ per 1M in<input id="setPin" type="number" step="0.01" min="0"></label>
+        <label class="f cloud-only half">$ per 1M out<input id="setPout" type="number" step="0.01" min="0"></label>
+      </div>
+      <div class="fgrid projbuild">
+        <label class="f wide">Build after changes <span id="setBuildProj" class="hint"></span><input id="setBuild" spellcheck="false" placeholder="e.g. .venv\Scripts\python -m services.viewer demos --image assets\nuke.png --out viewer.html"><span class="hint">This project only. After any request that changes code, the app runs this in the project folder (cmd syntax), so the output file is always rebuilt. Empty = off.</span></label>
+      </div>
+      <div class="mres" id="setRes"></div>
+      <div class="bact">
+        <button type="button" id="setForget" class="ghost cloud-only" hidden>Forget saved key</button>
+        <button type="button" id="setTest" class="ghost">Test connection</button>
+        <span class="sp"></span>
+        <button type="button" id="setCancel" class="ghost">Cancel</button>
+        <button type="submit" id="setSave" class="cta">Save <span class="o">→</span></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- local coder settings -->
+  <div id="localSet" class="modal" hidden>
+    <form id="locForm" class="mcard marble" autocomplete="off">
+      <div class="mtabs"><button type="button" data-go="planner">Planner</button><button type="button" class="on">Local coder</button></div>
+      <div class="bt">Local coder</div>
+      <div class="bsub">The model on your GPU that writes the code from PLAN.md (through OpenCode). It can run without the Atomic Chat app.</div>
+      <div class="seg three" id="locMode">
+        <button type="button" data-mode="llama"><b>Run it here</b><small>this app starts llama-server with a .gguf</small></button>
+        <button type="button" data-mode="server"><b>My own server</b><small>Ollama, LM Studio, any OpenAI-compatible</small></button>
+        <button type="button" data-mode="atomic"><b>Atomic Chat</b><small>the app serves the model</small></button>
+      </div>
+      <div class="fgrid">
+        <label class="f">Name shown<input id="locName" maxlength="24" required></label>
+        <label class="f">Colour<span class="crow"><input id="locColor" type="color"><span id="locSwatch" class="swatch"><i></i><b></b></span></span></label>
+        <label class="f wide llama-only">Model file (.gguf)<span class="crow"><input id="locGguf" list="locGgufs" spellcheck="false" placeholder="C:\models\my-model.gguf"></span><datalist id="locGgufs"></datalist></label>
+        <label class="f wide llama-only">llama-server.exe<input id="locExe" list="locExes" spellcheck="false"><datalist id="locExes"></datalist></label>
+        <label class="f llama-only half">Port<input id="locPort" type="number" min="1" max="65535"></label>
+        <label class="f llama-only half">Context (tokens)<input id="locCtx" type="number" min="2048" step="1024"></label>
+        <label class="f wide llama-only">Extra llama-server flags<input id="locArgs" spellcheck="false"><span class="hint">Empty = the defaults (the flags Atomic Chat uses for Inkling, minus the picture projector).</span></label>
+        <label class="f wide not-llama">API base URL<input id="locApi" spellcheck="false" placeholder="http://127.0.0.1:11434/v1"></label>
+        <label class="f wide">Model id<span class="crow"><input id="locModel" list="locModels" spellcheck="false"><button type="button" id="locLoad" class="ghost sm">Load list</button></span><datalist id="locModels"></datalist><span class="hint llama-only">The name the model is served under (any name works with llama-server).</span></label>
+      </div>
+      <div class="mres" id="locRes"></div>
+      <div class="bact">
+        <button type="button" id="locTest" class="ghost">Test</button>
+        <span class="sp"></span>
+        <button type="button" id="locCancel" class="ghost">Cancel</button>
+        <button type="submit" id="locSave" class="cta">Save <span class="o">→</span></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- full-size reader for long replies -->
+  <div id="reader" class="modal" hidden>
+    <div class="mcard marble rcard"><div class="rhead"><b id="readerTitle"></b><button type="button" class="iconbtn sm" id="readerClose" title="Close">×</button></div>
+      <div id="readerBody" class="md"></div></div>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
