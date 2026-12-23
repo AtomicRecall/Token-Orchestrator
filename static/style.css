@@ -97,12 +97,6 @@ button { cursor: pointer; }
 
 label { font: 400 11px var(--sans); color: var(--faint); white-space: nowrap; }
 label b.pn, #legend b.pn { font-weight: 400; }
-.proj { display: flex; align-items: center; gap: 8px; }
-.proj select {
-  appearance: none; background: transparent; border: 1px solid var(--rule2); border-radius: 999px;
-  padding: 6px 14px; max-width: 240px; font: 13px var(--sans); color: var(--text); outline: none; cursor: pointer;
-}
-.proj select option { background: var(--pane-solid); color: var(--text); }
 .iconbtn {
   width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--rule2); background: transparent;
   display: grid; place-items: center; transition: border-color .3s var(--ease); padding: 0; flex: none;
@@ -298,6 +292,11 @@ main { flex: 1; position: relative; min-height: 0; }
   display: grid; place-items: center; padding: 0; transition: color .25s, background .25s; }
 .attach:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .attach.has { color: var(--you); }
+/* dictation mic: the ring grows with the voice level while listening */
+.mic.rec { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent);
+  box-shadow: 0 0 0 calc(2px + var(--lvl, 0) * 7px) color-mix(in srgb, var(--bad) 30%, transparent); transition: color .25s, background .25s, box-shadow .08s; }
+.mic.busy { color: var(--you); animation: blink 1s ease-in-out infinite; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .mic.busy { animation: none; } }
 /* attachment chips above the prompt */
 #attachRow { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 14px 8px; }
 #attachRow[hidden] { display: none; }
@@ -503,6 +502,41 @@ details.out summary { cursor: pointer; font: 11.5px var(--sans); color: var(--fa
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--brain) 45%, transparent); background: color-mix(in srgb, var(--brain) 7%, transparent); }
 #brainSetup b { color: var(--text); font-weight: 500; }
 
+/* savings tab */
+.sv-scope { display: flex; gap: 4px; padding: 2px 16px 10px; }
+.sv-scope button { background: none; border: 0; padding: 5px 11px; border-radius: 999px; font: 12px var(--sans); color: var(--faint); cursor: pointer; }
+.sv-scope button.on { color: var(--text); box-shadow: inset 0 0 0 1px var(--rule2); }
+.sv-hero { display: flex; align-items: center; gap: 14px; padding: 4px 20px 12px; }
+.sv-hero b { font: 300 44px/1 var(--sans); letter-spacing: -.045em; color: var(--text); flex: none; }
+.sv-hero span { font: 13px/1.45 var(--sans); color: var(--muted); }
+.sv-block { padding: 8px 20px 12px; }
+.sv-h { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; font: 13px var(--sans); color: var(--text); }
+.sv-h b { font-weight: 500; } .sv-h em { font-style: normal; color: var(--muted); }
+.sv-row { display: grid; grid-template-columns: 66px 1fr 62px; align-items: center; gap: 8px; padding: 3px 0; font: 12px var(--sans); color: var(--muted); }
+.sv-row b { font: 400 12px var(--mono); color: var(--text); text-align: right; }
+.sv-track { height: 12px; }
+.sv-track i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--faint); }
+.sv-row.now .sv-track i { background: var(--claude); }
+.sv-part { margin: 0 20px; padding: 9px 0; border-top: 1px solid var(--rule); }
+.sv-part div { display: flex; justify-content: space-between; gap: 12px; font: 13px/1.35 var(--sans); color: var(--text); }
+.sv-part b { font-weight: 500; } .sv-part span { flex: none; font: 12px var(--mono); color: var(--text); }
+.sv-part div { align-items: center; } .sv-part div b { flex: 1; } .sv-part .sw { margin: 0; }
+.sv-part.off b { color: var(--muted); }
+.sv-part small em { font-style: normal; opacity: .8; }
+.sv-part .sw input { display: block; position: absolute; opacity: 0; width: 28px; height: 16px; margin: 0; cursor: pointer; }
+.sv-part .sw input:focus-visible + i { outline: 2px solid var(--text); outline-offset: 2px; }
+.planfold { margin: 8px 0; } .planfold summary { cursor: pointer; color: var(--muted); font: 13px var(--sans); }
+.sv-part.zero span { color: var(--faint); }
+.sv-part.plus span::before { content: "↓ "; color: var(--good); } .sv-part.minus span::before { content: "↑ "; color: var(--warn); }
+.sv-part small { display: block; margin-top: 3px; font: 12px/1.45 var(--sans); color: var(--faint); }
+.sv-req { width: calc(100% - 40px); margin: 0 20px 12px; border-collapse: collapse; table-layout: fixed; font: 12.5px var(--sans); color: var(--muted); }
+.sv-req th { font-weight: 400; color: var(--faint); text-align: right; padding: 4px 0; } .sv-req th:first-child { text-align: left; }
+.sv-req th:not(:first-child) { width: 66px; }
+.sv-req td { padding: 6px 0; border-top: 1px solid var(--rule); font: 12px var(--mono); color: var(--text); text-align: right; }
+.sv-req td:first-child { font: 12.5px var(--sans); color: var(--muted); text-align: left; padding-right: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-req small { margin-left: 8px; color: var(--faint); }
+.sv-foot { padding: 4px 20px 18px; } .sv-foot b { font-weight: 500; color: var(--muted); }
+
 /* tasks tab: work started outside the app */
 .tasks-head { display: flex; align-items: center; gap: 10px; }
 .tasks-note { font: 12px/1.45 var(--sans); color: var(--faint); padding: 0 20px 8px; }
@@ -597,7 +631,40 @@ details.out summary { cursor: pointer; font: 11.5px var(--sans); color: var(--fa
 .mres { min-height: 18px; margin: 14px 0 0; font: 12.5px var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-word; }
 .mres.ok { color: var(--good); } .mres.bad { color: var(--bad); }
 .bact .sp { flex: 1; }
-#settings[data-kind="claude"] .cloud-only { display: none !important; }
+/* backups */
+label.chk.bauto { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; font: 500 13.5px var(--sans); color: var(--text); cursor: pointer; }
+label.chk input { width: auto; margin: 0; accent-color: var(--focus); }
+.bquota { margin-top: 10px; font: 12.5px var(--sans); color: var(--muted); }
+.bquota .bar { height: 5px; margin-top: 5px; border-radius: 9px; background: var(--rule2); overflow: hidden; }
+.bquota .bar i { display: block; height: 100%; background: var(--good); }
+.bquota.low .bar i { background: var(--warn); } .bquota.out .bar i { background: var(--bad); }
+.blist { margin-top: 16px; }
+.blist > b { font: 500 13.5px var(--sans); }
+.blist .hint { display: block; margin: 2px 0 6px; }
+.bitem { display: flex; align-items: center; gap: 9px; padding: 6px 0; border-top: 1px solid var(--rule); font: 13px var(--sans); }
+.bitem .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bitem .st { font: 11.5px var(--sans); color: var(--faint); text-align: right; }
+.bitem .st.ok { color: var(--good); } .bitem .st.cur { color: var(--text); }
+.bitem.off .nm { color: var(--faint2); text-decoration: line-through; }
+.bitem button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 6px; font-size: 13px; }
+.bitem button:disabled { opacity: .25; cursor: default; }
+
+/* credits popup */
+#credits { position: fixed; z-index: 30; top: 74px; left: 50%; transform: translateX(-50%); width: min(520px, 94vw); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.cpop { pointer-events: auto; position: relative; padding: 16px 18px 14px 20px; border-radius: 18px; background: var(--pane-solid); color: var(--text); overflow: hidden;
+  box-shadow: 0 0 0 1px var(--rule2), 0 30px 70px -20px rgba(0, 0, 0, .75); animation: cpop .35s var(--ease); }
+.cpop::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--good); }
+.cpop.low::before { background: var(--warn); } .cpop.out::before { background: var(--bad); }
+.cpop b.h { display: block; padding-right: 28px; font: 500 15px var(--sans); letter-spacing: -.01em; }
+.cpop p { margin: 6px 0 0; font: 13px/1.5 var(--sans); color: var(--muted); }
+.cpop .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cpop .acts .cta { padding: 9px 16px; }
+.cpop .x { position: absolute; top: 10px; right: 10px; border: 0; background: none; color: var(--faint); font-size: 17px; cursor: pointer; padding: 2px 7px; }
+.cpop .err { color: var(--bad); }
+@keyframes cpop { from { opacity: 0; transform: translateY(-14px); } }
+@media (prefers-reduced-motion: reduce) { .cpop { animation: none; } }
+
+#settings[data-kind="claude"] .cloud-only, #settings[data-kind="opencode"] .cloud-only { display: none !important; }
 
 /* ---------------------------------------------------------------- narrow screens */
 @media (max-width: 1640px) {
@@ -607,15 +674,17 @@ details.out summary { cursor: pointer; font: 11.5px var(--sans); color: var(--fa
   #hud { gap: 16px; }
   .metrics { gap: 14px; }
   .metrics span { font-size: 17px; }
-  .proj select { max-width: 190px; }
+
 }
 @media (max-width: 1300px) {
-  #pOrch, #pCheck, .metrics .opt, .proj label { display: none; }
+  #pOrch, #pCheck, .metrics .opt { display: none; }
   #panel { width: 390px; }
+  #panel nav button { padding: 6px 7px; font-size: 12px; }
 }
 @media (max-width: 1100px) {
   .metrics, #legend { display: none; }
   #panel { width: 340px; }
+  #panel nav button { padding: 6px 5px; font-size: 11px; letter-spacing: -.02em; text-transform: none; }
 }
 #taskCount.hot { color: var(--ext); opacity: 1; }
 
@@ -636,6 +705,9 @@ details.out summary { cursor: pointer; font: 11.5px var(--sans); color: var(--fa
 #flow .st:last-child { color: var(--text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent), 0 0 18px -6px var(--c); }
 #flow .st > b { flex: none; min-width: 20px; height: 20px; border-radius: 999px; display: inline-grid; place-items: center; font: 500 10.5px var(--mono); color: #111; background: var(--c); align-self: center; padding: 0 5px; }
 #flow .st > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* a step that wraps fills the column: keep its text centered (lines balanced) so it lines up with the short ones */
+#flow .st { display: block; text-align: center; text-wrap: balance; }
+#flow .st > b { display: inline-grid; vertical-align: 1px; margin-right: 9px; }
 #flow .st { border-radius: 14px; }
 #flow .st i { font-style: normal; font-weight: 500; }
 #flow .st code { font: 11.5px var(--mono); color: var(--text); background: var(--code-bg); padding: 0 5px; border-radius: 5px; }
@@ -677,6 +749,8 @@ details.think .tx { max-height: 360px; }
 .mtabs button { border: 0; background: none; color: var(--muted); padding: 5px 14px; border-radius: 999px; font: 500 12.5px var(--sans); cursor: pointer; }
 .mtabs button.on { background: var(--btn-bg); color: var(--btn-ink); }
 .seg.three { grid-template-columns: 1fr 1fr 1fr; }
+.seg.four { grid-template-columns: repeat(4, 1fr); }
+#localSet:not([data-mode="cloud"]) .cloud-coder { display: none !important; }
 #localSet[data-mode="llama"] .not-llama, #localSet:not([data-mode="llama"]) .llama-only { display: none !important; }
 .bsub code { font: 12px var(--mono); }
 
@@ -710,9 +784,9 @@ details.think .tx { max-height: 360px; }
 }
 .combo[hidden] { display: none; }
 .combo .chead { position: sticky; top: -4px; margin: -4px -4px 4px; padding: 7px 12px 6px; font: 11px var(--sans); color: var(--faint); background: var(--pane-solid); border-bottom: 1px solid var(--rule); }
-.combo .copt { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font: 12.5px var(--mono); }
+.combo .copt { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font: 12.5px var(--mono); }
 .combo .copt span { overflow-wrap: anywhere; }
-.combo .copt small { margin-left: auto; font: 11px var(--sans); color: var(--faint); white-space: nowrap; }
+.combo .copt small { font: 11px/1.4 var(--sans); color: var(--faint); overflow-wrap: anywhere; }
 .combo .copt:hover { background: var(--code-bg); }
 .combo .copt.on { background: color-mix(in srgb, var(--focus) 26%, transparent); }
 .combo .cnone { padding: 10px 12px; font: 12px var(--sans); color: var(--faint); }
@@ -734,6 +808,17 @@ details.think .tx { max-height: 360px; }
 .frameless #hud button, .frameless #hud select, .frameless #hud input, .frameless #hud a, .frameless #hud .pill,
 .frameless #hud label, .frameless .winctl { -webkit-app-region: no-drag; }
 .winctl { display: flex; align-self: stretch; margin-left: 4px; flex: none; }
+/* the top bar never pushes the window buttons off screen: app.js fitHud() steps through these until it fits */
+#hud .actions, #hud .metrics { flex: none; }
+#hud .pills { min-width: 0; flex: 0 1 auto; }
+#hud.measure .pills { flex: none; }
+#hud .pill { min-width: 0; }
+#hud .pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#hud.fit1 { gap: 14px; } #hud.fit1 #pOrch, #hud.fit1 #pCheck, #hud.fit1 .metrics .opt { display: none; }
+#hud.fit2 .pill span { max-width: 150px; }#hud.fit2 .metrics { gap: 12px; }
+#hud.fit2 .metrics span { font-size: 16px; }
+#hud.fit3 .metrics > div:not(#mCostBox) { display: none; } #hud.fit3 .pill span { max-width: 90px; }
+#hud.fit4 .metrics, #hud.fit4 #btnTheme { display: none; } #hud.fit4 .pill span { display: none; }
 .winctl[hidden] { display: none; }
 .winctl button { width: 46px; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; transition: background .15s, color .15s; }
 .winctl button:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
@@ -742,7 +827,7 @@ details.think .tx { max-height: 360px; }
 @media (max-width: 1250px) {
   .frameless #hud { gap: 12px; padding-left: 16px; }
   .frameless .actions { gap: 5px; }
-  .frameless .proj select { max-width: 150px; }
+
   .frameless .winctl button { width: 40px; }
 }
 
@@ -750,3 +835,270 @@ details.think .tx { max-height: 360px; }
 .outrdy code { font: 11.5px var(--mono); overflow-wrap: anywhere; }
 .outrdy .dim { color: var(--faint); font-size: 11.5px; }
 .outrdy .cta.sm { align-self: flex-start; padding: 7px 14px; font-size: 12.5px; }
+
+/* ---------------------------------------------------------------- solar style
+   The graph becomes a 3D solar system (static/solar.js). Only the bodies have colour: the chrome around them
+   (header, panel, composer, labels) is black and white. */
+[data-view="solar"] {
+  color-scheme: dark;
+  --bg: #000; --bg2: #000;
+  --text: #f4f4f2; --muted: #a9a9a6; --faint: #6c6c69; --faint2: #47474a;
+  --rule: rgba(255, 255, 255, .09); --rule2: rgba(255, 255, 255, .18);
+  --pane: linear-gradient(180deg, rgba(14, 14, 15, .84), rgba(7, 7, 8, .88));
+  --pane-solid: #0c0c0d;
+  --pane-edge: 0 0 0 1px rgba(255, 255, 255, .07), 0 24px 50px -36px rgba(0, 0, 0, .9);
+  --btn-bg: linear-gradient(180deg, #f4f4f2, #d6d6d2); --btn-ink: #0a0a0a;
+  --glow: rgba(255, 255, 255, .07);
+  --stone-a: #111; --stone-b: #222; --stone-c: #333; --face-a: #222; --face-b: #111;
+  --console: linear-gradient(180deg, #040404, #0b0b0c);
+  --good: #e6e6e2; --bad: #f0a091; --warn: #d9d9d4;
+  --code-bg: rgba(255, 255, 255, .06);
+  --marble-blend: screen; --vein-a: 0;
+  --note-bg: rgba(10, 10, 11, .8); --note-edge: rgba(255, 255, 255, .09); --glass: rgba(8, 8, 9, .84);
+  --spectrum: linear-gradient(90deg, #3a3a3a 0%, #e8e8e4 50%, #3a3a3a 100%);
+  /* agent colours in the chrome turn white (app.js sets --claude / --local inline, hence !important) */
+  --you: #e8e8e4 !important; --orch: #e8e8e4 !important; --claude: #f4f4f2 !important; --local: #f4f4f2 !important;
+  --brain: #f4f4f2 !important; --ext: #bdbdb8 !important;
+}
+#solar { position: absolute; inset: 0; z-index: 2; display: none; }
+[data-view="solar"] #solar { display: block; }
+[data-view="solar"] #hall, [data-view="solar"] #pedestal, [data-view="solar"] #net, [data-view="solar"] #legend { display: none; }
+[data-view="solar"] #flow .st { --c: #e8e8e4 !important; }
+[data-view="solar"] .metrics .k span { font-weight: 300; }
+
+.solar-root { position: absolute; inset: 0; overflow: hidden; }
+.solar-canvas { position: absolute; inset: 0; display: block; }
+.solar-labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; }   /* own stacking context: labels stay under the panels */
+.slbl { pointer-events: none; text-align: center; white-space: nowrap; }
+.slbl b { display: block; font: 500 14px/1.1 "Cormorant Garamond", "Times New Roman", serif; letter-spacing: .32em; text-indent: .32em; color: #f4f4f2; text-transform: uppercase; }
+.slbl span { display: block; margin-top: 3px; font: 300 9.5px/1.4 var(--mono); letter-spacing: .08em; color: #a9a9a6; }
+/* the Moon, and the small comets that are files an agent wrote */
+.smn { pointer-events: none; text-align: center; white-space: nowrap; }
+.smn b { display: block; font: 500 10.5px/1 "Cormorant Garamond", serif; letter-spacing: .28em; text-indent: .28em; text-transform: uppercase; color: #e6e6e2; }
+.smn.file b { font: 300 9px/1 var(--mono); letter-spacing: .02em; text-indent: 0; text-transform: none; color: rgba(230, 230, 226, .72); }
+.slbl.busy span { color: #f4f4f2; }
+.slbl.busy span::before { content: ""; display: inline-block; width: 4px; height: 4px; margin-right: 6px; border-radius: 50%; background: #fff;
+  box-shadow: 0 0 6px #fff; animation: blink .9s infinite alternate; vertical-align: 1px; }
+.slbl.sun b { font-size: 18px; letter-spacing: .5em; text-indent: .5em; }
+.spkt { font: 300 9.5px/1 var(--mono); letter-spacing: .04em; color: rgba(255, 255, 255, .62); white-space: nowrap; pointer-events: none; }
+.sflt { font: italic 400 14px/1 "Cormorant Garamond", serif; color: #f4f4f2; white-space: nowrap; pointer-events: none; }
+
+.solar-ctl { position: absolute; top: 14px; right: 16px; display: flex; gap: 4px; padding: 5px; border: 1px solid var(--rule); background: var(--glass); backdrop-filter: blur(10px); border-radius: 2px; z-index: 3; }
+.solar-ctl button { font: 300 11.5px/1 var(--sans); letter-spacing: .03em; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 2px; padding: 8px 11px; }
+.solar-ctl button:hover { color: var(--text); border-color: var(--rule); }
+.solar-ctl button.on { color: var(--text); border-color: var(--rule2); }
+.solar-hint { position: absolute; bottom: 22px; right: 18px;   /* bottom corner: the repository sky fills the top */
+   font: 300 10.5px/1 var(--mono); color: var(--faint); letter-spacing: .06em; pointer-events: none; z-index: 3; }
+.solar-legend { position: absolute; top: 18px; left: calc(50% + var(--solar-shift, 0px)); transform: translateX(-50%); display: flex; gap: 16px; z-index: 3;
+  font: 300 10.5px/1 var(--mono); color: var(--muted); pointer-events: none; white-space: nowrap; }
+.solar-legend span { display: flex; align-items: center; gap: 6px; }
+.solar-tip { position: absolute; pointer-events: none; z-index: 5; max-width: 280px; padding: 10px 12px; border: 1px solid var(--rule); background: var(--glass); backdrop-filter: blur(10px); border-radius: 2px;
+  font: 300 11.5px/1.5 var(--sans); color: var(--muted); }
+.solar-tip b { display: block; color: var(--text); font: 500 14px/1.2 "Cormorant Garamond", serif; letter-spacing: .2em; text-transform: uppercase; margin-bottom: 4px; }
+.solar-tip .k { color: var(--faint); font: 300 10.5px var(--mono); }
+@media (max-width: 1560px) { .solar-legend { display: none; } }
+/* the legend sits bottom right, in a column, so the top centre is free for "now running" */
+.solar-legend { top: auto; left: auto; transform: none; bottom: 46px; right: 18px; flex-direction: column; align-items: flex-start; gap: 7px; }
+
+/* ---------------------------------------------------------------- solar view: who is running now, and the stages of your message */
+.solar-now { flex: none; margin: 2px 4px 10px; pointer-events: none; animation: notein .45s var(--ease); }   /* at the top of the Stream panel */
+.solar-now:has(+ #stream.history) { display: none; }
+.solar-now .snr { display: flex; align-items: center; gap: 13px; padding: 10px 14px 10px 13px; min-width: 0;
+  border: 1px solid var(--rule); background: var(--glass); backdrop-filter: blur(10px); border-radius: 2px;
+  box-shadow: 0 0 26px -12px var(--c, transparent); transition: box-shadow .4s, opacity .4s; }
+.solar-now .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--c, #888); box-shadow: 0 0 12px var(--c, #888); animation: sbeat 1.1s ease-in-out infinite; }
+.solar-now .who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.solar-now .who b { font: 400 19px/1 "Cormorant Garamond", serif; letter-spacing: .04em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.solar-now .who span { font: 300 10.5px var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.solar-now .st { margin-left: auto; padding-left: 12px; border-left: 1px solid var(--rule); font: 300 11px var(--mono); color: var(--text); white-space: nowrap; max-width: 52%; overflow: hidden; text-overflow: ellipsis; }
+.solar-now .st .t { margin-left: 10px; color: var(--faint); font-size: 10px; }
+.solar-now.idle .snr { opacity: .62; }
+.solar-now.idle .dot { animation: none; box-shadow: none; }
+@keyframes sbeat { 50% { transform: scale(.6); opacity: .6; } }
+@keyframes seq { 0%, 100% { height: 20%; } 50% { height: 100%; } }
+
+/* the card on the working planet's beacon */
+.sact { width: 214px; padding: 10px 12px 11px; border: 1px solid var(--c); background: rgba(0, 0, 0, .74); box-shadow: 0 0 24px -6px var(--c);
+  opacity: 0; transition: opacity .4s; pointer-events: none; text-align: left; }
+.sact.on { opacity: 1; }
+.sact .k { display: flex; align-items: center; gap: 7px; font: 300 9.5px var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--c); }
+.sact .k::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); animation: sbeat 1.1s infinite; }
+.sact b { display: block; margin-top: 6px; font: 400 19px/1.05 "Cormorant Garamond", serif; letter-spacing: .03em; color: #fff; }
+.sact .m { display: block; margin-top: 2px; font: 300 10px var(--mono); color: #8a8a86; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sact .st { margin-top: 8px; font: 300 11px/1.4 var(--mono); color: #eee; min-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sact .say { margin-top: 6px; font: italic 400 13px/1.35 "Cormorant Garamond", serif; color: rgba(244, 244, 242, .78); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sact .say:empty { display: none; }
+.sact .eq { display: flex; gap: 2px; align-items: flex-end; height: 14px; margin-top: 7px; }
+.sact .eq i { flex: 1; background: var(--c); opacity: .75; animation: seq .9s ease-in-out infinite; }
+.sact .nums { margin-top: 6px; display: flex; justify-content: space-between; font: 300 9.5px var(--mono); color: #888; }
+
+/* the rocket's cargo tag */
+.srkt { margin-top: -58px; max-width: 260px; padding: 4px 8px; border: 1px solid var(--rule2); background: rgba(0, 0, 0, .66); font: 300 10.5px var(--mono); color: #fff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.srkt[hidden] { display: none; }
+.srkt i { font-style: normal; color: #999; margin-right: 6px; }
+@media (max-width: 1400px) { .solar-hint { display: none; } }
+
+/* ---------------------------------------------------------------- appearance settings */
+.vlbl { font: 12px var(--sans); color: var(--faint); margin: 2px 0 6px; }
+.vlbl .hint { margin-left: 6px; }
+#viewMood.off { opacity: .4; }
+#viewMood.off button { cursor: default; }
+html:not([data-view="solar"]) .v-solar, [data-view="solar"] .v-graph { display: none; }
+
+/* ---------------------------------------------------------------- solar view: the chrome takes the prototype's look
+   thin serif for names and titles, small spaced mono for labels, light sans for text, square corners, hairline edges */
+[data-view="solar"] { --serif: "Cormorant Garamond", "Times New Roman", serif; --focus: #f4f4f2; }
+[data-view="solar"] #btnTheme { display: none; }
+/* square corners everywhere outside the 3D view; small status dots stay round */
+[data-view="solar"] :where(body *:not(#solar, #solar *)),
+[data-view="solar"] :where(body *:not(#solar, #solar *))::before,
+[data-view="solar"] :where(body *:not(#solar, #solar *))::after { border-radius: 2px !important; }
+[data-view="solar"] :is(.pill i, .meta .dot, .task .th .dot, .swatch i, .sw i::after, .solar-now .dot) { border-radius: 50% !important; }
+
+/* header */
+[data-view="solar"] #hud { background: rgba(0, 0, 0, .72); }
+[data-view="solar"] #hud::after { opacity: .45; }
+[data-view="solar"] .brand b, [data-view="solar"] .brand span { font: 400 22px/1 var(--serif); letter-spacing: .03em; }
+[data-view="solar"] .brand span { font-style: italic; color: var(--muted); }
+[data-view="solar"] #hud label { font: 300 9px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--faint); }
+[data-view="solar"] .metrics span { font: 300 15px/1.15 var(--mono); letter-spacing: 0; }
+[data-view="solar"] .metrics .k span { background: none; color: var(--text); }
+[data-view="solar"] .pill { font: 300 11px var(--mono); letter-spacing: .04em; }
+[data-view="solar"] .pill span { font-weight: 400; }
+[data-view="solar"] .ghost { font: 300 12px var(--sans); letter-spacing: .04em; }
+[data-view="solar"] .iconbtn { border-color: var(--rule); }
+[data-view="solar"] .iconbtn:hover, [data-view="solar"] .ghost:hover { border-color: var(--rule2); background: rgba(255, 255, 255, .04); }
+
+/* side panel and notifications */
+[data-view="solar"] #panel nav { background: var(--glass); box-shadow: 0 0 0 1px var(--rule); }
+[data-view="solar"] #panel nav button { font: 300 10px var(--mono); letter-spacing: .09em; text-transform: uppercase; padding: 7px 8px; }
+[data-view="solar"] #panel nav button.on { background: #f4f4f2; color: #000; }
+[data-view="solar"] .tab.glass, [data-view="solar"] #stream.history { box-shadow: 0 0 0 1px var(--rule); }
+[data-view="solar"] .item { box-shadow: 0 0 0 1px var(--rule); background: var(--glass); }
+[data-view="solar"] .item::before { width: 1px; opacity: .55; }
+[data-view="solar"] .meta { font: 400 12px var(--sans); letter-spacing: .01em; }
+[data-view="solar"] .meta .t { font-weight: 300; }
+[data-view="solar"] .item .peek, [data-view="solar"] .body { font-weight: 300; }
+[data-view="solar"] .who-you .body { font: italic 400 19px/1.35 var(--serif); letter-spacing: .01em; }
+[data-view="solar"] .sect, [data-view="solar"] .tasks-head { font: 300 9.5px var(--mono); letter-spacing: .2em; text-transform: uppercase; }
+[data-view="solar"] .chip, [data-view="solar"] .item .tag { font-weight: 300; }
+[data-view="solar"] #flow .st { font-family: var(--mono); font-weight: 300; letter-spacing: .02em; }
+
+/* composer */
+[data-view="solar"] .cwrap { background: var(--glass); box-shadow: 0 0 0 1px var(--rule); }
+[data-view="solar"] .cwrap:focus-within { box-shadow: 0 0 0 1px var(--rule2); }
+[data-view="solar"] #prompt { font: 300 15px/1.45 var(--sans); letter-spacing: .005em; }
+[data-view="solar"] .cta { background: #f4f4f2; color: #000; font: 400 12.5px var(--sans); letter-spacing: .08em; text-transform: uppercase;
+  box-shadow: none; padding: 6px 6px 6px 18px; }
+[data-view="solar"] .cta:hover { background: #fff; filter: none; transform: none; }
+[data-view="solar"] .cta .o { border-color: rgba(0, 0, 0, .18); }
+[data-view="solar"] .cta.danger { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--rule2); }
+[data-view="solar"] .cta.danger .o { border-color: var(--rule2); }
+
+/* dialogs */
+[data-view="solar"] .modal { background: rgba(0, 0, 0, .55); }
+[data-view="solar"] .mcard, [data-view="solar"] .bcard { box-shadow: 0 0 0 1px var(--rule), 0 40px 80px -40px #000; }
+[data-view="solar"] .mcard::after, [data-view="solar"] .bcard::after { opacity: .45; }
+[data-view="solar"] .bt { font: 400 30px/1.1 var(--serif); letter-spacing: .02em; }
+[data-view="solar"] .bsub { font-weight: 300; }
+[data-view="solar"] .mtabs { box-shadow: inset 0 0 0 1px var(--rule); }
+[data-view="solar"] .mtabs button { font: 300 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+[data-view="solar"] .mtabs button.on { background: #f4f4f2; color: #000; }
+[data-view="solar"] .seg button { border-color: var(--rule); }
+[data-view="solar"] .seg button b { font: 500 17px/1.2 var(--serif); letter-spacing: .04em; }
+[data-view="solar"] .seg button small { font-weight: 300; }
+[data-view="solar"] .seg button.on { border-color: #f4f4f2; box-shadow: inset 0 0 0 1px #f4f4f2; }
+[data-view="solar"] .vlbl, [data-view="solar"] .f { font: 300 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+[data-view="solar"] .f input, [data-view="solar"] .f select, [data-view="solar"] .f .hint, [data-view="solar"] .vlbl .hint { text-transform: none; letter-spacing: normal; font-family: var(--sans); }
+
+/* ---------------------------------------------------------------- solar view: the repository (tree panel + asteroid labels) */
+.solar-repo { position: absolute; top: 66px; right: 16px; width: 280px; max-height: calc(100% - 66px - 190px); z-index: 3;
+  display: flex; flex-direction: column; border: 1px solid var(--rule); background: rgba(0, 0, 0, .62); backdrop-filter: blur(10px); border-radius: 2px; }
+.solar-repo[hidden] { display: none; }
+.solar-repo .srh { padding: 12px 14px 10px; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 3px; }
+.solar-repo .srh .k { font: 300 9.5px var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--faint); }
+.solar-repo .srh b { font: 400 22px/1.1 "Cormorant Garamond", serif; letter-spacing: .03em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.solar-repo .srh .pth { font: 300 10px var(--mono); color: var(--faint); direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.solar-repo .srt { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; scrollbar-width: thin; }
+.solar-repo .srf { padding: 7px 14px 9px; border-top: 1px solid var(--rule); font: 300 9.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+.solar-repo .srf:empty { display: none; }
+.solar-repo .sre { padding: 10px 14px; font: 300 12px/1.5 var(--sans); color: var(--faint); }
+.srow { --a: 0; position: relative; display: flex; align-items: center; gap: 7px; height: 21px; cursor: pointer;
+  padding: 0 12px 0 calc(14px + var(--d) * 13px); font: 300 11.5px var(--mono); white-space: nowrap;
+  color: color-mix(in srgb, #ffffff calc(var(--a) * 100%), var(--muted));
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, .09) 0 1px, transparent 1px 13px);
+  background-size: calc(var(--d) * 13px) 100%; background-position: 17px 0; background-repeat: no-repeat; }
+.srow::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: rgba(255, 255, 255, calc(var(--a) * .1)); border-left: 1px solid rgba(255, 255, 255, calc(var(--a) * .9)); }
+.srow:hover, .srow.hl { background-color: rgba(255, 255, 255, .06); color: var(--text); }
+.srow > i { font-style: normal; width: 10px; flex: none; text-align: center; font-size: 10px; color: var(--faint); }
+.srow.hot > i { color: #fff; }
+.srow > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.srow > em { font-style: normal; font-size: 10px; color: var(--faint); flex: none; }
+.srow.root { font: 400 13px "Cormorant Garamond", serif; letter-spacing: .04em; color: var(--text); }
+.srow.root > i::before { content: "◎"; }
+.srow.dir { color: color-mix(in srgb, #ffffff calc(var(--a) * 100%), #cfcfca); }
+.srow.dir > i::before { content: "▸"; }
+.srow.file.hot > em { color: var(--muted); }
+.sast { font: 300 10px/1 var(--mono); color: #f2f2ee; letter-spacing: .04em; padding: 3px 6px; border: 1px solid rgba(255, 255, 255, .25);
+  background: rgba(0, 0, 0, .55); border-radius: 2px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .4s; }
+.sast.on { opacity: 1; }
+.sast { margin-top: -22px; }   /* sits just above its star (the 3D label layer sets transform itself) */
+.scon { pointer-events: auto; cursor: pointer; text-align: center; white-space: nowrap; opacity: .42; transition: opacity .35s; }
+.scon b { display: block; font: 400 14px/1 "Cormorant Garamond", serif; letter-spacing: .24em; text-transform: uppercase; color: #eeeeea; }
+.scon span { display: block; margin-top: 5px; font: 300 9px var(--mono); letter-spacing: .16em; color: var(--faint); }
+.scon:hover, .scon.hot { opacity: 1; }
+.scon.hot b { text-shadow: 0 0 14px rgba(255, 255, 255, .55); }
+@media (max-width: 900px) { .solar-repo { width: 220px; } }
+
+/* ---------------------------------------------------------------- Settings: the planet the planner / the coder is */
+.f.planets { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.planets .pl { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 74px; padding: 10px 4px 8px; border: 1px solid var(--rule); background: transparent; color: var(--muted); border-radius: 10px; cursor: pointer; }
+.planets .pl:hover:not(:disabled) { border-color: var(--rule2); color: var(--text); }
+.planets .pl.on { border-color: var(--pc); color: var(--text); box-shadow: 0 0 16px -6px var(--pc); }
+.planets .pl:disabled { opacity: .3; cursor: not-allowed; }
+.planets .pl b { font: 500 11px var(--sans); letter-spacing: .02em; }
+.planets .pl i { position: relative; width: 26px; height: 26px; border-radius: 50% !important;
+  background: radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--pc) 55%, #fff), var(--pc) 45%, color-mix(in srgb, var(--pc) 45%, #000) 100%);
+  box-shadow: inset -6px -4px 8px rgba(0,0,0,.45); }
+.planets .pl-jupiter i { background: repeating-linear-gradient(0deg, #e8c39a 0 3px, #b98458 3px 6px, #d8a67a 6px 9px); box-shadow: inset -6px -4px 8px rgba(0,0,0,.45); }
+.planets .pl-jupiter i::before { content: ""; position: absolute; left: 14px; top: 15px; width: 6px; height: 4px; border-radius: 50%; background: #b5502f; }
+.planets .pl-saturn i::after, .planets .pl-uranus i::after { content: ""; position: absolute; left: -7px; right: -7px; top: 10px; height: 6px; border-radius: 50% !important;
+  border: 1.5px solid color-mix(in srgb, var(--pc) 80%, #fff); transform: rotate(-16deg); }
+.planets .pl-uranus i::after { left: 9px; right: 9px; top: -6px; bottom: -6px; height: auto; transform: rotate(8deg); border-width: 1px; }
+.planets .pl-mars i { box-shadow: inset 0 3px 0 -1px rgba(255,255,255,.85), inset -6px -4px 8px rgba(0,0,0,.45); }
+@media (max-width: 1280px) { [data-view="solar"] #panel nav button { padding: 7px 6px; font-size: 9.5px; letter-spacing: .03em; } }
+@media (max-width: 1100px) { [data-view="solar"] #panel nav button { padding: 7px 5px; font: 400 11px var(--sans); letter-spacing: -.02em; text-transform: none; } }
+/* another window has the focus: endless blinking stops, so the page is not redrawn at the monitor's full rate */
+.away *, .away *::before, .away *::after { animation-iteration-count: 1 !important; }
+
+/* the astronaut flag picker */
+.flagrow { display: flex; align-items: center; gap: 14px; margin: 0 0 6px; }
+.flagrow canvas { width: 76px; height: 48px; flex: none; }
+#flagBtn { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--rule2); background: transparent; text-align: left; }
+#flagBtn b { font: 500 14px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#flagBtn small { font: 12px var(--sans); color: var(--faint); white-space: nowrap; }
+#flagBtn[aria-expanded="true"] { border-color: var(--text); }
+#flagPanel { border: 1px solid var(--rule2); border-radius: 12px; padding: 10px; margin: 0 0 14px; }
+#flagFind { width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--rule2); background: transparent; color: var(--text); font: 13px var(--sans); }
+.fchips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.fchips button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--rule2); background: transparent; color: var(--faint); font: 12px var(--sans); }
+.fchips.letters button { padding: 3px 0; width: 24px; }
+.fchips.letters button:first-child { width: 40px; }
+.fchips button.on { background: var(--text); border-color: var(--text); color: #17140f; }
+[data-theme="plaster"] .fchips button.on { color: #f2efe8; }
+#flagGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; max-height: 236px; overflow-y: auto; margin-top: 10px; align-content: start; }
+.ftile { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 7px 4px; border-radius: 9px; border: 1px solid transparent; background: transparent; min-width: 0; }
+.ftile:hover, .ftile:focus-visible { border-color: var(--rule2); }
+.ftile.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.ftile img, .ftile canvas, .ftile i { width: 64px; height: 42px; object-fit: contain; flex: none; }
+.ftile i { display: grid; place-items: center; font: 300 22px var(--sans); font-style: normal; border: 1px dashed var(--rule2); border-radius: 4px; box-sizing: border-box; }
+.ftile span { font: 11px/1.25 var(--sans); color: var(--faint); text-align: center; overflow-wrap: anywhere; }
+.ftile[hidden], #flagPanel[hidden] { display: none; }
+.flagrow + .hint:not(:empty) { display: block; margin-bottom: 8px; }
+.flagrow option, .flagrow optgroup { background: #17140f; color: #f2efe8; }
+
+/* what the astronauts are saying */
+.sbub { margin-top: -22px; max-width: 190px; padding: 6px 9px; border-radius: 10px; background: rgba(244, 242, 236, .95); color: #16140f; font: 500 11px/1.35 var(--sans); text-align: center; pointer-events: none; }
+.sbub::after { content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: rgba(244, 242, 236, .95); }

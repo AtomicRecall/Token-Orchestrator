@@ -93,7 +93,7 @@ class OutsideWatcher(threading.Thread):
 
     def __init__(self, emit, *, is_app_session, app_offload_project, known_projects, idle_minutes: float = 20) -> None:
         """emit(type, **data) sends a live event; is_app_session(sid) -> bool skips runs this app started;
-        app_offload_project() -> path of the offload run the app itself is doing (or "");
+        app_offload_project() -> paths of the offload runs the app itself is doing ("" entries are ignored);
         known_projects() -> folders to watch for PLAN.log.md."""
         super().__init__(name="outside")
         self.emit = emit
@@ -114,6 +114,9 @@ class OutsideWatcher(threading.Thread):
         age = time.time() - s.last_t
         return bool(s.project) and not self.is_app_session(s.id) and (
             age < self.idle_s or (s.state == "working" and age < 3 * self.idle_s))
+
+    def app_projects(self) -> set[str]:
+        return {p.lower().rstrip("\\/") for p in self.app_offload_project() if p}
 
     def snapshot(self) -> dict:
         with self.lock:
@@ -313,7 +316,7 @@ class OutsideWatcher(threading.Thread):
     # ------------------------------------------------------------ offload runs
     def offload_seen(self, project: str, via: str, sid: str = "") -> None:
         key = str(project).lower().rstrip("\\/")
-        if not key or key == (self.app_offload_project() or "").lower().rstrip("\\/"):
+        if not key or key in self.app_projects():
             return
         with self.lock:
             run = self.offloads.get(key)
@@ -344,7 +347,7 @@ class OutsideWatcher(threading.Thread):
                 continue
             key = str(proj).lower().rstrip("\\/")
             if now - st.st_mtime < 8 and key not in self.offloads and \
-                    key != (self.app_offload_project() or "").lower().rstrip("\\/"):
+                    key not in self.app_projects():
                 try:
                     head = log.read_text(encoding="utf-8", errors="replace")[:200]
                 except OSError:

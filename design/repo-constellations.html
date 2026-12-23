@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repository as constellations · Token Orchestrator concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Geist:wght@200..500&family=Geist+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #e8e8e4; overflow: hidden; font-family: Geist, system-ui, sans-serif; }
+  canvas { display: block; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .card { position: fixed; left: 18px; top: 18px; width: 290px; z-index: 2; padding: 16px 18px 14px;
+    border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.62); backdrop-filter: blur(8px); }
+  .k { font: 300 9.5px 'Geist Mono', monospace; letter-spacing: .22em; text-transform: uppercase; color: #777; }
+  .card h1 { font: 400 28px/1.1 'Cormorant Garamond', serif; letter-spacing: .02em; margin: 6px 0 8px; }
+  .card p { font: 300 12.5px/1.55 Geist, sans-serif; color: #a8a8a4; margin: 0 0 12px; }
+  .card ul { list-style: none; padding: 12px 0 0; margin: 0; border-top: 1px solid rgba(255,255,255,.1); font: 300 11px/2 'Geist Mono', monospace; color: #bbb; }
+  .card li { display: flex; align-items: center; gap: 10px; }
+  .card li svg { flex: none; }
+  .ctl { position: fixed; right: 18px; top: 18px; z-index: 2; display: flex; gap: 4px; padding: 5px;
+    border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.62); backdrop-filter: blur(8px); }
+  .ctl button { font: 300 11.5px/1 Geist, sans-serif; letter-spacing: .03em; color: #999; background: none; border: 1px solid transparent; padding: 8px 11px; cursor: pointer; }
+  .ctl button:hover { color: #fff; border-color: rgba(255,255,255,.12); }
+  .ctl button.on { color: #fff; border-color: rgba(255,255,255,.28); }
+  .hint { position: fixed; right: 20px; top: 66px; z-index: 2; font: 300 10.5px 'Geist Mono', monospace; color: #666; letter-spacing: .06em; }
+  .feed { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+  .feed div { font: 300 11px 'Geist Mono', monospace; color: #8a8a86; padding: 4px 10px; border: 1px solid rgba(255,255,255,.08); background: rgba(0,0,0,.55); transition: opacity .6s; }
+  .feed div:last-child { color: #eee; border-color: rgba(255,255,255,.22); }
+  .feed b { font-weight: 400; }
+  .cname { pointer-events: auto; cursor: pointer; text-align: center; white-space: nowrap; opacity: .5; transition: opacity .35s, text-shadow .35s; }
+  .cname b { display: block; font: 400 15px/1 'Cormorant Garamond', serif; letter-spacing: .38em; text-transform: uppercase; color: #eee; }
+  .cname span { display: block; margin-top: 5px; font: 300 9px 'Geist Mono', monospace; letter-spacing: .16em; color: #777; }
+  .cname:hover, .cname.hot { opacity: 1; }
+  .cname.hot b { text-shadow: 0 0 14px rgba(255,255,255,.55); }
+  .slab { font: 300 10px/1 'Geist Mono', monospace; color: #f2f2ee; padding: 3px 6px; white-space: nowrap; pointer-events: none;
+    border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.6); opacity: 0; transition: opacity .5s; transform: translateY(-14px); }
+  .slab.on { opacity: 1; }
+  .slab i { font-style: normal; margin-right: 6px; }
+  #tip { position: fixed; z-index: 3; pointer-events: none; max-width: 260px; padding: 9px 11px; border: 1px solid rgba(255,255,255,.14); background: rgba(0,0,0,.78);
+    font: 300 11px/1.5 'Geist Mono', monospace; color: #aaa; }
+  #tip b { display: block; font: 500 14px/1.2 'Cormorant Garamond', serif; letter-spacing: .12em; text-transform: uppercase; color: #fff; margin-bottom: 3px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="k">Concept · repository sky</div>
+  <h1>CS2WillyExposer</h1>
+  <p>The project's file tree, drawn as the night sky behind the solar system. Each top-level folder is a constellation; the lines follow the folder tree.</p>
+  <ul>
+    <li><svg width="14" height="14"><circle cx="7" cy="7" r="3.2" fill="#fff"/><circle cx="7" cy="7" r="6" fill="#fff" fill-opacity=".15"/></svg>folder · bright star</li>
+    <li><svg width="14" height="14"><circle cx="7" cy="7" r="1.6" fill="#bbb"/></svg>file · faint star</li>
+    <li><svg width="14" height="14"><path d="M1 11L6 6l3 3 4-6" fill="none" stroke="#999" stroke-width=".8"/></svg>line · folder contains</li>
+    <li><svg width="14" height="14"><circle cx="7" cy="7" r="2.2" fill="#6ad4cc"/><circle cx="7" cy="7" r="6" fill="#6ad4cc" fill-opacity=".25"/></svg>flare · an agent read or wrote it</li>
+  </ul>
+</div>
+<div class="ctl">
+  <button data-k="sim" class="on" title="Fake agent activity so the stars flare">Simulate activity</button>
+  <button data-k="lines" class="on" title="Show the constellation lines">Lines</button>
+  <button data-k="spin" class="on" title="Slowly turn the sky">Auto-rotate</button>
+  <button data-k="home" title="Back to the start">Reset view</button>
+</div>
+<div class="hint">drag to look around · scroll to zoom · click a constellation name to face it</div>
+<div class="feed"></div>
+<div id="labels"></div>
+<div id="tip" hidden></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+/* ------------------------------------------------------------ the repository (a sample: in the app this is the real file map) */
+const PROJECT = 'CS2WillyExposer';
+const FILES = `
+AGENTS.md
+Brain.md
+CLAUDE.md
+PLAN.md
+README.md
+STATE.md
+build.ps1
+offload.ps1
+pyproject.toml
+assets/nuke.png
+assets/icons/smoke.svg
+assets/icons/flash.svg
+assets/icons/molotov.svg
+assets/icons/incendiary.svg
+assets/icons/he.svg
+assets/icons/decoy.svg
+assets/icons/c4.svg
+assets/icons/defuse.svg
+assets/icons/headshot.svg
+assets/icons/noscope.svg
+assets/icons/wallbang.svg
+assets/icons/blind.svg
+assets/icons/inair.svg
+assets/icons/knife.svg
+packages/schema/pyproject.toml
+packages/schema/cs2we_schema/__init__.py
+packages/schema/cs2we_schema/config.py
+packages/schema/cs2we_schema/db.py
+scripts/check_viewer.py
+services/__init__.py
+services/analysis/__init__.py
+services/analysis/__main__.py
+services/analysis/consistency.py
+services/parser/__init__.py
+services/parser/__main__.py
+services/parser/inspect_demo.py
+services/parser/parse_demo.py
+services/parser/requirements.txt
+services/viewer/__init__.py
+services/viewer/__main__.py
+services/viewer/build.py
+services/viewer/geo.py
+services/viewer/places.py`.trim().split('\n');
+
+// a seeded random per path, so the sky looks the same every time
+function hash(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+const rnd = (s, k = 0) => (hash(s + '#' + k) % 10000) / 10000;
+
+// folder tree: { name, path, dir, kids }
+const tree = { name: PROJECT, path: '', dir: true, kids: [] };
+for (const p of FILES) {
+  let d = tree; const parts = p.split('/');
+  parts.forEach((name, i) => {
+    const path = parts.slice(0, i + 1).join('/'), dir = i < parts.length - 1;
+    let k = d.kids.find(x => x.name === name);
+    if (!k) { k = { name, path, dir, kids: [] }; d.kids.push(k); }
+    d = k;
+  });
+}
+// constellations: one per top-level folder, plus one for the files in the project root
+const groups = tree.kids.filter(k => k.dir).map(k => ({ name: k.name, root: k }));
+groups.unshift({ name: PROJECT, root: { name: PROJECT, path: '', dir: true, kids: tree.kids.filter(k => !k.dir) }, top: true });
+
+/* ------------------------------------------------------------ scene */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+document.body.prepend(renderer.domElement);
+const labels = new CSS2DRenderer({ element: document.getElementById('labels') });
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, .1, 4000);
+const HOME = new THREE.Vector3(0, 9, 72), AIM = new THREE.Vector3(0, 16, 0);   // look a little up: the sun sits low, the sky fills the frame
+camera.position.copy(HOME);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .06; controls.minDistance = 20; controls.maxDistance = 160;
+controls.autoRotate = true; controls.autoRotateSpeed = -.25; controls.target.copy(AIM);
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+function glowTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.08, 'rgba(255,255,255,.95)'); r.addColorStop(.2, 'rgba(255,255,255,.35)');
+  r.addColorStop(.45, 'rgba(255,255,255,.08)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const GLOW = glowTex();
+
+// faint background stars, so the repository stars sit in a real sky
+{
+  const N = 3500, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), v = new THREE.Vector3();
+  for (let i = 0; i < N; i++) {
+    v.randomDirection().multiplyScalar(900 + Math.random() * 400); pos.set([v.x, v.y, v.z], i * 3);
+    const b = .15 + Math.pow(Math.random(), 3) * .7; col.set([b, b, b * 1.05], i * 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, map: GLOW, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+}
+
+// a small sun and orbits in the middle: the solar view sits in front of this sky
+const sun = new THREE.Group(); scene.add(sun);
+sun.add(new THREE.Mesh(new THREE.SphereGeometry(3, 48, 48), new THREE.MeshBasicMaterial({ color: '#ffcf7a' })));
+for (const [s, o] of [[16, .9], [34, .35]]) {
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: '#ff9d3c', transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending }));
+  m.scale.setScalar(s); sun.add(m);
+}
+const planets = [];
+for (const [r, size, color, speed] of [[10, .7, '#c4b2ea', .22], [16, 1.2, '#e8a874', .15], [23, 1, '#6ad4cc', .11], [33, .55, '#a3cc8c', .07]]) {
+  const pts = []; for (let i = 0; i <= 128; i++) { const a = i / 128 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)); }
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#fff', transparent: true, opacity: .05 })));
+  const p = new THREE.Mesh(new THREE.SphereGeometry(size, 24, 24), new THREE.MeshBasicMaterial({ color }));
+  scene.add(p); planets.push({ p, r, speed, a: Math.random() * 6.28 });
+}
+
+/* ------------------------------------------------------------ the sky: lay each folder tree out as a constellation */
+const SKY = 420;
+const stars = [], edges = [], byPath = new Map();
+const UP = new THREE.Vector3(0, 1, 0);
+const leaves = n => n.kids.length ? n.kids.reduce((s, k) => s + leaves(k), 0) : 1;
+
+// 1. each folder tree as a flat radial tree: every leaf gets a slice of the circle, a folder sits in the middle of its
+//    leaves, one ring per depth (u, v are angles on the sky, in radians, around the constellation's centre)
+const STEP = .072;
+for (const G of groups) {
+  G.nodes = []; G.maxR = 0;
+  (function place(n, a0, a1, depth, parent) {
+    const seed = n.path || G.name;
+    const ang = (a0 + a1) / 2 + (rnd(seed, 1) - .5) * (a1 - a0) * .5;
+    const r = depth ? depth * STEP * (.72 + rnd(seed, 2) * .5) : 0;
+    const node = { n, depth, parent, u: Math.cos(ang) * r, v: Math.sin(ang) * r * .72, seed };
+    G.nodes.push(node); G.maxR = Math.max(G.maxR, Math.hypot(node.u, node.v));
+    const L = leaves(n); let a = a0;
+    for (const k of [...n.kids].sort((x, y) => (x.dir === y.dir ? x.name.localeCompare(y.name) : x.dir ? -1 : 1))) {
+      const span = (a1 - a0) * leaves(k) / L; place(k, a, a + span, depth + 1, node); a += span;
+    }
+  })(G.root, 0, Math.PI * 2, 0, null);
+}
+// 2. side by side in one arc of the sky behind the sun (where the camera looks), each as wide as it needs,
+//    alternating a little higher and lower so they can tuck in
+const GAP = .05, total = groups.reduce((t, G) => t + G.maxR * 1.6 + GAP, 0);
+let lonAt = -total / 2 + .12;   // a little to the right: the info card covers the left edge
+groups.forEach((G, gi) => {
+  const w = G.maxR * 1.6 + GAP, lon = lonAt + w / 2, lat = gi % 2 ? .3 : .15; lonAt += w;
+  const c = new THREE.Vector3(Math.cos(lat) * Math.sin(lon), Math.sin(lat), -Math.cos(lat) * Math.cos(lon));
+  const e1 = new THREE.Vector3().crossVectors(UP, c).normalize(), e2 = new THREE.Vector3().crossVectors(c, e1).normalize();
+  const maxR = G.maxR;
+  // 3. stars, tags and links
+  for (const node of G.nodes) {
+    const { n, depth, seed } = node;
+    const dir = c.clone().addScaledVector(e1, node.u).addScaledVector(e2, node.v).normalize();
+    const s = { n, group: G, depth, parent: node.parent && node.parent.star, dir, pos: dir.clone().multiplyScalar(SKY), flare: 0, color: new THREE.Color('#fff'),
+      tw: .6 + rnd(seed, 3) * 2, ph: rnd(seed, 4) * 6.28 };
+    node.star = s;
+    s.base = !depth ? 30 : n.dir ? 18 : 8 + rnd(seed, 5) * 3.5;
+    s.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: '#fff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: n.dir ? 1 : .8 }));
+    s.sprite.position.copy(s.pos); s.sprite.scale.setScalar(s.base); s.sprite.userData.star = s;
+    scene.add(s.sprite);
+    if (!n.dir || depth) {   // a name tag, shown while the star is active or hovered
+      const el = document.createElement('div'); el.className = 'slab'; el.innerHTML = `<i></i>${n.name}${n.dir ? '/' : ''}`;
+      s.tag = new CSS2DObject(el); s.tag.position.copy(s.pos); scene.add(s.tag);
+    }
+    stars.push(s); if (n.path) byPath.set(n.path, s);
+    if (s.parent) edges.push({ a: s.parent, b: s, heat: 0 });
+  }
+  // the constellation's name, above it
+  const el = document.createElement('div'); el.className = 'cname';
+  const nFiles = FILES.filter(p => G.top ? !p.includes('/') : p.startsWith(G.name + '/')).length;
+  el.innerHTML = `<b>${G.top ? G.name : G.name + '/'}</b><span>${nFiles} file${nFiles === 1 ? '' : 's'}${G.top ? ' · project root' : ''}</span>`;
+  G.label = new CSS2DObject(el);
+  G.label.position.copy(c.clone().addScaledVector(e2, maxR * .72 + .045).normalize().multiplyScalar(SKY));
+  scene.add(G.label); G.el = el; G.dir = c; G.heat = 0;
+  el.addEventListener('click', () => face(c));
+  el.addEventListener('pointerenter', () => { G.hover = true; }); el.addEventListener('pointerleave', () => { G.hover = false; });
+});
+
+// constellation lines: one segment per "folder contains" link
+const lineGeo = new THREE.BufferGeometry();
+lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(edges.length * 6), 3));
+lineGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(edges.length * 6), 3));
+edges.forEach((e, i) => { lineGeo.attributes.position.array.set([...e.a.pos.toArray(), ...e.b.pos.toArray()], i * 6); });
+const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+scene.add(lines);
+
+/* ------------------------------------------------------------ activity: an agent touches a file, its star flares */
+const AGENTS = [{ name: 'Claude', color: '#e8a874', planet: 1 }, { name: 'Inkling', color: '#6ad4cc', planet: 2 }];
+const OPS = [['read', '◉'], ['read', '◉'], ['search', '⌕'], ['write', '✎']];
+const beams = [];
+const feed = document.querySelector('.feed');
+function touch(path, agent, op) {
+  const s = byPath.get(path); if (!s) return;
+  s.flare = 1; s.color.set(agent.color); s.op = op[1];
+  // light the path up the tree to the constellation's root
+  for (let t = s; t.parent; t = t.parent) { const e = edges.find(x => x.b === t); if (e) e.heat = 1; t.parent.flare = Math.max(t.parent.flare, .45); t.parent.color.set(agent.color); }
+  s.group.heat = 1;
+  // a thin beam from the agent's planet out to the star
+  const from = planets[agent.planet].p.position.clone();
+  const g = new THREE.BufferGeometry().setFromPoints([from, s.pos]);
+  const m = new THREE.Line(g, new THREE.LineBasicMaterial({ color: agent.color, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  scene.add(m); beams.push({ m, t: 0, from: planets[agent.planet].p, s });
+  const d = document.createElement('div'); d.innerHTML = `<b style="color:${agent.color}">${agent.name}</b> ${op[1]} ${op[0]} ${path}`;
+  feed.appendChild(d); while (feed.children.length > 3) feed.firstChild.remove();
+}
+const fileList = FILES.filter(p => p.includes('/'));   // the sample leans on code files
+let sim = true, simT = 0;
+function simulate(dt) {
+  simT -= dt; if (simT > 0) return;
+  simT = .9 + Math.random() * 1.4;
+  const pool = Math.random() < .6 ? fileList.filter(p => p.startsWith('services/')) : FILES;
+  touch(pool[Math.random() * pool.length | 0], AGENTS[Math.random() < .55 ? 1 : 0], OPS[Math.random() * OPS.length | 0]);
+}
+
+/* ------------------------------------------------------------ input */
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = document.getElementById('tip');
+let hover = null;
+renderer.domElement.addEventListener('pointermove', e => {
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(stars.map(s => s.sprite))[0];
+  const s = hit && hit.object.userData.star;
+  hover = s || null;
+  tip.hidden = !s;
+  if (s) {
+    const n = s.n, inside = n.dir ? `${leaves(n)} file${leaves(n) === 1 ? '' : 's'} inside` : 'file';
+    tip.innerHTML = `<b>${n.name}${n.dir && s.depth ? '/' : ''}</b>${n.path || 'project root'}<br>${inside}`;
+    tip.style.left = e.clientX + 16 + 'px'; tip.style.top = e.clientY + 16 + 'px';
+  }
+  renderer.domElement.style.cursor = s ? 'pointer' : '';
+});
+let fly = null;
+function face(dir, home) {   // swing round so the constellation sits behind the sun
+  const goal = home ? HOME.clone() : dir.clone().setY(0).normalize().multiplyScalar(-72).setY(9);
+  fly = { from: camera.position.clone(), goal, t: 0 };
+}
+for (const b of document.querySelectorAll('.ctl button')) b.onclick = () => {
+  const k = b.dataset.k;
+  if (k === 'sim') { sim = !sim; b.classList.toggle('on', sim); }
+  else if (k === 'lines') { lines.visible = !lines.visible; b.classList.toggle('on', lines.visible); }
+  else if (k === 'spin') { controls.autoRotate = !controls.autoRotate; b.classList.toggle('on', controls.autoRotate); }
+  else face(null, true);
+};
+
+/* ------------------------------------------------------------ frame */
+const clock = new THREE.Clock();
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const WHITE = new THREE.Color('#fff'), tmp = new THREE.Color();
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(.05, clock.getDelta()), t = clock.elapsedTime;
+  if (sim) simulate(dt);
+  for (const p of planets) { p.a += dt * p.speed; p.p.position.set(Math.cos(p.a) * p.r, 0, Math.sin(p.a) * p.r); }
+  for (const s of stars) {
+    s.flare *= Math.exp(-dt * .7);
+    const tw = .82 + Math.sin(t * s.tw + s.ph) * .18, hl = hover === s || (hover && hover.n.dir && s.n.path.startsWith(hover.n.path ? hover.n.path + '/' : '') && hover.group === s.group);
+    s.sprite.scale.setScalar(s.base * (tw + s.flare * 1.8 + (hl ? .6 : 0)));
+    s.sprite.material.color.copy(tmp.copy(WHITE).lerp(s.color, Math.min(1, s.flare * 1.6)));
+    if (s.tag) {
+      const on = s.flare > .12 || hl;
+      s.tag.element.classList.toggle('on', on);
+      if (on) s.tag.element.firstChild.textContent = s.flare > .12 && s.op ? s.op : '';
+    }
+  }
+  const col = lineGeo.attributes.color.array;
+  edges.forEach((e, i) => {
+    e.heat *= Math.exp(-dt * .8);
+    const hl = hover && (hover === e.b || hover === e.a || (hover.n.dir && hover.group === e.b.group && e.b.n.path.startsWith(hover.n.path ? hover.n.path + '/' : '')));
+    const v = .15 + e.heat * .75 + (hl ? .35 : 0);
+    tmp.copy(WHITE).lerp(e.b.color, Math.min(1, e.heat * 1.4)).multiplyScalar(v);
+    col.set([tmp.r, tmp.g, tmp.b, tmp.r, tmp.g, tmp.b], i * 6);
+  });
+  lineGeo.attributes.color.needsUpdate = true;
+  for (const G of groups) { G.heat *= Math.exp(-dt * .6); G.el.classList.toggle('hot', G.heat > .25 || G.hover || (hover && hover.group === G)); }
+  for (let i = beams.length - 1; i >= 0; i--) {
+    const b = beams[i]; b.t += dt;
+    b.m.geometry.attributes.position.setXYZ(0, b.from.position.x, b.from.position.y, b.from.position.z); b.m.geometry.attributes.position.needsUpdate = true;
+    b.m.material.opacity = .55 * Math.max(0, 1 - b.t / 1.6);
+    if (b.t > 1.6) { scene.remove(b.m); b.m.geometry.dispose(); b.m.material.dispose(); beams.splice(i, 1); }
+  }
+  if (fly) {
+    fly.t = Math.min(1, fly.t + dt / 1.8);
+    camera.position.lerpVectors(fly.from, fly.goal, ease(fly.t)); controls.target.lerp(AIM, ease(fly.t));
+    if (fly.t >= 1) fly = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  labels.render(scene, camera);
+}
+tick();
+</script>
+</body>
+</html>

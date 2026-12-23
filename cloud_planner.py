@@ -27,9 +27,9 @@ PRESETS = {
     "openai":     {"label": "OpenAI",          "name": "GPT",        "color": "#f5c84c", "base_url": "https://api.openai.com/v1",
                    "key_env": "OPENAI_API_KEY",     "model": "gpt-4.1"},
     "gemini":     {"label": "Google Gemini",   "name": "Gemini",     "color": "#4fa3ff", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-                   "key_env": "GEMINI_API_KEY",     "model": "gemma-4-31b-it"},
+                   "key_env": "GEMINI_API_KEY",     "model": "gemini-4-hydrogen"},
     "openrouter": {"label": "OpenRouter",      "name": "OpenRouter", "color": "#c6f36b", "base_url": "https://openrouter.ai/api/v1",
-                   "key_env": "OPENROUTER_API_KEY", "model": "google/gemma-4-31b-it:free"},
+                   "key_env": "OPENROUTER_API_KEY", "model": "z-ai/glm-5.3:free"},
     "xai":        {"label": "xAI Grok",        "name": "Grok",       "color": "#e4e4e4", "base_url": "https://api.x.ai/v1",
                    "key_env": "XAI_API_KEY",        "model": "grok-4"},
     "deepseek":   {"label": "DeepSeek",        "name": "DeepSeek",   "color": "#6d8bff", "base_url": "https://api.deepseek.com/v1",
@@ -37,15 +37,99 @@ PRESETS = {
     "mistral":    {"label": "Mistral",         "name": "Mistral",    "color": "#ff6f61", "base_url": "https://api.mistral.ai/v1",
                    "key_env": "MISTRAL_API_KEY",    "model": "mistral-large-latest"},
     "requesty":   {"label": "Requesty",        "name": "Requesty",   "color": "#8b7bff", "base_url": "https://router.requesty.ai/v1",
-                   "key_env": "REQUESTY_API_KEY",   "model": "google/gemma-4-31b-it"},
+                   "key_env": "REQUESTY_API_KEY",   "model": "nvidia/nemotron-3-ultra-550b-a55b"},
     "nvidia":     {"label": "NVIDIA (build.nvidia.com, free)", "name": "NVIDIA", "color": "#76b900",
                    "base_url": "https://integrate.api.nvidia.com/v1",
                    "key_env": "NVIDIA_API_KEY",     "model": "moonshotai/kimi-k3.1-pro"},
     "groq":       {"label": "Groq",            "name": "Groq",       "color": "#f55036", "base_url": "https://api.groq.com/openai/v1",
                    "key_env": "GROQ_API_KEY",       "model": "qwen/qwen3.8-27b"},
+    # Token Harbor: OpenAI-compatible gateway with a free DeepSeek model; a plain endpoint, so it can be the planner
+    "tokenharbor":{"label": "Token Harbor (free DeepSeek)", "name": "DeepSeek", "color": "#6d8bff",
+                   "base_url": "https://tokenharbor.ai/v1", "key_env": "TOKENHARBOR_API_KEY",
+                   "model": "deepseek-v4.1-flash:free"},
+    # OpenCode's own model service: its free models run only inside OpenCode, so it can be the coder, not the planner
+    "zen":        {"label": "OpenCode Zen (free, no key)", "name": "Zen", "color": "#c084fc",
+                   "base_url": "https://opencode.ai/zen/v1", "key_env": "", "model": "deepseek-v4.1-flash-free",
+                   "no_key": True},
     "custom":     {"label": "Custom (OpenAI-compatible)", "name": "Cloud AI", "color": "#f5c84c", "base_url": "",
                    "key_env": "",                   "model": ""},
 }
+
+# The only models Settings offers: strong, completely free cloud models that make native tool calls, strongest
+# first, per provider (December 2026). "planner" = strong enough to plan; "coder" = faster, for the coding side.
+# Free tiers are rate limited, and a free provider may queue or pause a model on a busy day: Settings tests each.
+FREE_MODELS = {
+    "gemini": [
+        {"id": "gemini-4-hydrogen", "role": "planner",
+         "note": "strongest free model (Intelligence Index ~51-54); free tier only on a Google project with no billing, small daily limit"},
+        {"id": "gemini-3.8-flash", "role": "coder",
+         "note": "fast; free tier is very small (about 20 requests a day reported)"},
+    ],
+    "nvidia": [
+        {"id": "moonshotai/kimi-k3.1-pro", "role": "planner",
+         "note": "best open model (Intelligence Index ~43-46); free, 40 requests/min, can queue for minutes when busy"},
+        {"id": "z-ai/glm-5.3-flash", "role": "planner", "note": "free, 40 requests/min; native tool calls"},
+        {"id": "nvidia/nemotron-3-ultra-550b-a55b", "role": "planner",
+         "note": "SWE-bench Verified 71.9 (NVIDIA); free, sometimes paused (DEGRADED)"},
+        {"id": "nvidia/nemotron-3.5-super-vl-120b-a12b", "role": "coder", "note": "fast, native tool calls; free"},
+        {"id": "qwen/qwen4-35b-a3b", "role": "coder", "note": "native tool calls; free"},
+    ],
+    "openrouter": [
+        {"id": "z-ai/glm-5.3:free", "role": "planner",
+         "note": "Intelligence Index ~45 (max); :free = 50 requests a day (1000 after buying 10 credits)"},
+        {"id": "nvidia/nemotron-3-ultra-550b-a55b:free", "role": "planner", "note": ":free = 50 requests a day across all free models"},
+    ],
+    "requesty": [
+        {"id": "nvidia/nemotron-3-ultra-550b-a55b", "role": "planner", "note": "$0 on Requesty; its provider is sometimes unavailable (503)"},
+    ],
+    "tokenharbor": [
+        {"id": "deepseek-v4.1-flash:free", "role": "planner",
+         "note": "free DeepSeek (Intelligence Index ~38); :free never charges the balance, 60 req/min, allowance resets every 7 days"},
+    ],
+    # free "for a limited time" (OpenCode Zen docs); used through OpenCode as opencode/<id>, no account or key
+    "zen": [
+        {"id": "deepseek-v4.1-flash-free", "role": "planner",
+         "note": "best freely licensed open model (Intelligence Index ~38); its provider does not train on your data"},
+        {"id": "nemotron-3.5-super-vl-free", "role": "coder", "note": "fast, native tool calls"},
+    ],
+}
+CODER_ONLY = {"zen"}                                   # providers the planner cannot use
+NO_KEY = {k for k, p in PRESETS.items() if p.get("no_key")}   # providers that need no API key
+FREE_PRESETS = [k for k in PRESETS if k in FREE_MODELS]   # the providers Settings lists
+# where to get each free provider's key, and what makes it free (shown when the app asks for keys)
+KEYS_URL = {"gemini": "https://aistudio.google.com/apikey", "nvidia": "https://build.nvidia.com",
+            "openrouter": "https://openrouter.ai/settings/keys", "requesty": "https://app.requesty.ai",
+            "tokenharbor": "https://tokenharbor.ai"}
+KEY_HINT = {
+    "gemini": "Free only from a Google AI Studio project with NO billing account (no card): a key from a billed project is charged.",
+    "nvidia": "Free for development: sign in at build.nvidia.com and generate an API key (starts with nvapi-).",
+    "openrouter": "Free :free models need no credits (50 requests a day).",
+    "requesty": "Only $0 models are offered here.",
+    "tokenharbor": "No card needed, but you must verify your email. Key starts with thk_live_; only the :free model is free.",
+}
+
+
+def not_free(preset: str, base_url: str, model: str, role: str = "coder") -> str:
+    """Why this cloud model is not one of the completely free ones ('' when it is)."""
+    if role == "planner" and preset in CODER_ONLY:
+        return f"{PRESETS[preset]['label']}: its free models only run inside OpenCode, so it can be the coder but not the planner"
+    cur = FREE_MODELS.get(preset or "")
+    if cur is None:
+        return (f"{PRESETS.get(preset or '', {}).get('label', preset or 'custom')} is not a free provider: pick "
+                + ", ".join(PRESETS[k]["label"] for k in FREE_PRESETS))
+    if (base_url or "").rstrip("/").lower() != PRESETS[preset]["base_url"].lower():
+        return f"use {PRESETS[preset]['label']}'s own base URL ({PRESETS[preset]['base_url']})"
+    if (model or "").strip() not in [m["id"] for m in cur]:
+        return f"{model or '(no model)'} is not on the free list for {PRESETS[preset]['label']}: pick " + ", ".join(m["id"] for m in cur)
+    return ""
+
+
+def free_presets(role: str = "coder") -> dict:
+    """PRESETS limited to the free providers, with their curated models (for the Settings menus).
+    The planner's menu leaves out the coder-only providers."""
+    return {k: {**PRESETS[k], "free_models": FREE_MODELS[k]} for k in FREE_PRESETS
+            if role != "planner" or k not in CODER_ONLY}
+
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache",
              "dist", "build", ".next", ".idea", ".vs", "target"}
@@ -241,6 +325,8 @@ class ProjectTools:
                             *(["--no-ext-diff"] if command in ("diff", "log", "show") else []), *extra],
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=60, creationflags=NO_WINDOW)
+        if r.returncode and "not a git repository" in r.stderr.lower():
+            raise ToolError("this project is not a git repo, and does not need to be: read the files instead")
         out = (r.stdout + (("\n" + r.stderr) if r.stderr.strip() else "")).strip()
         return (out[:40000] or f"(no output, exit {r.returncode})"), []
 
@@ -378,7 +464,7 @@ NOT_CHAT = re.compile(r"embed|retriev|rerank|nvclip|\bclip\b|guard|safety|detect
 def provider_of(base_url: str) -> str:
     """Which provider a base URL belongs to (it decides how free / tool support is read from /models)."""
     host = (urllib.parse.urlparse(base_url or "").hostname or "").lower()
-    for part, name in (("openrouter.ai", "openrouter"), ("requesty.ai", "requesty"), ("api.nvidia.com", "nvidia"),
+    for part, name in (("opencode.ai", "zen"), ("openrouter.ai", "openrouter"), ("requesty.ai", "requesty"), ("api.nvidia.com", "nvidia"),
                        ("groq.com", "groq"), ("generativelanguage.googleapis.com", "google"), ("mistral.ai", "mistral"),
                        ("api.openai.com", "openai"), ("x.ai", "xai"), ("deepseek.com", "deepseek"),
                        ("anthropic.com", "anthropic")):
@@ -393,6 +479,7 @@ def provider_of(base_url: str) -> str:
 FREE_NOTE = {
     "openrouter": "OpenRouter: models priced at $0 (the :free ones).",
     "requesty": "Requesty: models priced at $0.",
+    "zen": "OpenCode Zen: free models, run through OpenCode with no key (free for a limited time).",
     "nvidia": "NVIDIA build.nvidia.com: every model is free for development (about 40 requests a minute).",
     "groq": "Groq: every model is free on the free plan (small per-minute and daily limits).",
     "google": "Google AI Studio: Gemma is free only; Gemini models are free only while your Google project has no billing.",
@@ -452,8 +539,15 @@ def model_catalog(base_url: str, key: str, timeout: float = 20) -> tuple[str, li
         out.append({"id": mid, "free": free, "tools": tools,
                     # a free model that may take tools gets one tiny test call: listed support is not proof
                     "test": free in ("yes", "plan") and tools is not False})
-    out.sort(key=lambda x: x["id"].lower())
-    return prov, out
+    curated = FREE_MODELS.get("gemini" if prov == "google" else prov)
+    if curated is None:
+        out.sort(key=lambda x: x["id"].lower())
+        return prov, out
+    # only the curated free models, strongest first, and only those this provider still lists
+    have = {m["id"]: m for m in out}
+    return prov, [{**have[c["id"]], "free": "yes" if have[c["id"]]["free"] == "?" else have[c["id"]]["free"],
+                   "role": c["role"], "note": c["note"], "test": True}
+                  for c in curated if c["id"] in have]
 
 
 def list_models(base_url: str, key: str, timeout: float = 15) -> list[str]:

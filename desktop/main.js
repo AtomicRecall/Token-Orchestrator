@@ -112,11 +112,12 @@ function createWindow() {
     title: 'Token Orchestrator', icon: path.join(ROOT, 'assets', 'icon.ico'), backgroundColor: '#14110f',
     autoHideMenuBar: true, show: false,
     frame: false,   // no Windows title bar: the app's top bar is the drag handle and has its own X
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true,
       preload: path.join(__dirname, 'preload.js'),
       autoplayPolicy: 'no-user-gesture-required' },  // sounds play without a click first
   });
   if (b.max) win.maximize();
+  win.on('focus', () => win.flashFrame(false));
   win.once('ready-to-show', () => win.show());
   win.loadURL(SPLASH);
 
@@ -133,6 +134,21 @@ function createWindow() {
         icon: path.join(ROOT, 'assets', 'icon.ico'), webPreferences: { sandbox: true, contextIsolation: true } } };
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
+  });
+  // right-click: spelling suggestions and the usual edit commands (Electron has no menu of its own)
+  wc.on('context-menu', (ev, p) => {
+    const items = [];
+    if (p.misspelledWord) {
+      for (const s of p.dictionarySuggestions) items.push({ label: s, click: () => wc.replaceMisspelling(s) });
+      if (!p.dictionarySuggestions.length) items.push({ label: 'No suggestions', enabled: false });
+      items.push({ label: 'Add to dictionary', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
+        { type: 'separator' });
+    }
+    if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      { role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy },
+      { role: 'paste', enabled: p.editFlags.canPaste }, { role: 'selectAll' });
+    else if (p.selectionText.trim()) items.push({ role: 'copy' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
   });
   // keyboard: reload, devtools, full screen, zoom (there is no menu bar)
   wc.on('before-input-event', (ev, i) => {
@@ -152,11 +168,11 @@ function createWindow() {
     saveBounds();
     if (ownServer && origin) {
       const st = await request('GET', '/api/state');
-      if (st && st.busy) {
+      if (st && (st.any_busy || st.busy)) {
         const r = await dialog.showMessageBox(win, { type: 'question', title: 'Token Orchestrator', buttons: ['Stop and close', 'Keep running'],
           defaultId: 1, cancelId: 1, message: 'A run is still going.', detail: 'Closing stops the planner and any offload run it started.' });
         if (r.response !== 0) return;
-        await request('POST', '/api/stop', {});
+        await request('POST', '/api/stop', { all: true });
       }
     }
     closing = true;
@@ -174,12 +190,24 @@ ipcMain.on('win', (ev, action) => {
   if (action === 'close') win.close();            // the close handler asks first while a run is going
   else if (action === 'minimize') win.minimize();
   else if (action === 'maximize') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
+  else if (action === 'attention') { if (!win.isFocused()) win.flashFrame(true); }   // cleared on focus
+});
+
+// the + next to the project list: Windows' folder picker
+ipcMain.handle('pick-folder', async ev => {
+  if (!win || ev.sender !== win.webContents) return '';
+  const url = ev.senderFrame ? ev.senderFrame.url : '';
+  if (!(origin && url.startsWith(origin + '/'))) return '';
+  const r = await dialog.showOpenDialog(win, { title: 'Add a project folder', buttonLabel: 'Add project',
+    properties: ['openDirectory', 'dontAddToRecent'] });
+  return r.canceled || !r.filePaths.length ? '' : r.filePaths[0];
 });
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
-  // the app needs no camera, microphone, location or notifications
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
+  // the app needs no camera, location or notifications; the microphone only for dictation (audio, never video)
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb, details) => cb(perm === 'clipboard-sanitized-write'
+    || (perm === 'media' && (details.mediaTypes || []).length > 0 && details.mediaTypes.every(t => t === 'audio'))));
   createWindow();
   try {
     origin = await startServer();

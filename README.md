@@ -2,6 +2,8 @@
 
 A live, neural-network-style front end for the plan -> code pipeline:
 
+![The solar system view: the brain is the sun, the agents are planets, and Mission Control on Earth answers a check by radio](docs/screenshots/solar-system.png)
+
 ```
 you ──prompt──▶ orchestrator ──▶ planner: Claude or any cloud AI (plans, writes PLAN.md, ends with "HANDOFF: offload")
                      │                                   │
@@ -17,6 +19,24 @@ Everything is streamed to the browser as it happens:
 - Inkling's live output, the acceptance check (PASS/FAIL), and the offload summary going back to Claude for review
 - every file each AI touches (file neurons light up in that AI's colour)
 - the project's "brain" (Brain.md, STATE.md, Claude's memory for the project) growing, line by line
+
+## Screenshots
+
+**Mission Control** (solar system view): the acceptance check is NASA's Building 30 in Houston. The rocket carries your message between the planets but never lands here; the check goes back and forth by radio.
+
+![Mission Control on the Earth, with radio waves leaving its dish and the rocket parked farther round the globe](docs/screenshots/mission-control.png)
+
+![Mission Control up close](docs/screenshots/mission-control-close.png)
+
+**Classic graph**: the agents as nodes in a marble hall, with the live stream on the left.
+
+![The classic graph view while the local coder edits files](docs/screenshots/classic-graph.png)
+
+**Settings**: the planner, its planet and the free models it can use.
+
+![The planner settings with the model list open](docs/screenshots/settings.png)
+
+The pictures show the built-in simulation on a made-up project.
 
 ## Install and start
 
@@ -107,11 +127,21 @@ with this app* ticked, shows only models that cost nothing and take this app's r
   out. Results are kept in `state/model_checks.json` for a week (a failure for a day). Testing stops when the
   provider says its daily free limit is used up (OpenRouter: 50 free requests a day without credits).
 
+### When credits run out: backups and the handover file
+
+When the planner's or coder's provider refuses or fails (daily quota used up, plan limit hit, overloaded, key refused, model gone), the next free model you have a key for takes over and carries on with the same request. OpenCode Zen needs no key. One key per provider: several accounts at one provider are against their terms.
+
+- **Handover file** (`state/handover.md`, copies in `state/archive`): the request, what is done, files changed, check results, PLAN.md, git changes and the conversation so far. The app writes it from its own log, so it also works when the old model is already cut off. The new planner gets it in its briefing; a new coder gets a short version plus the same PLAN.md.
+- **Notes with the last credits**: only Claude (percent of the 5-hour and weekly limit) and OpenRouter (free requests left today) say how much is left. At 90% (Claude) or 80% (OpenRouter) the app asks the planner once for handover notes, which go into the file. Other providers give no warning; they are noticed when they refuse.
+- **Popups**: nearly used up, used up, a backup took over, back on your model. **Switch now** moves on right away.
+- **Coming back**: the model you chose in Settings returns at the start of a request once its credits have reset.
+- **Settings > Backups**: turn automatic switching off (then the popup asks), untick models, change the order, see what is out and until when. A coder on your own GPU is never swapped for a cloud model, and the paid Claude plan is never used as a backup unless it was your own choice.
+
 ### Keeping cloud tokens low (free tiers such as Groq)
 
 A cloud API has no memory: every tool call sends the whole conversation again. So the app keeps each call small:
 
-- **Lean briefing:** Brain.md and STATE.md are cut at 6k characters, CLAUDE.md at 8k, memory notes at 2.5k. The
+- **Lean briefing:** Brain.md and STATE.md are shortened to 6k characters (only the newest 20 log entries, then the middle is cut), CLAUDE.md at 8k, memory notes at 2.5k. The
   old PLAN.md is left out, so the planner does not go hunting for whether earlier work is finished.
 - **Short history:** earlier turns are sent as what was said only (no tool calls or file contents). In the
   current turn, only the last 3 tool results are sent in full; older ones shrink to a short stub.
@@ -126,6 +156,12 @@ A cloud API has no memory: every tool call sends the whole conversation again. S
   build command under `## Acceptance check` in PLAN.md and ends with `HANDOFF: check`. The app runs that command
   itself (cmd /c in the project root, at most 3 times per request) and sends back the exit code and the last
   lines of output. That costs no local-model time and no tokens.
+
+## Project tabs: two projects at once
+
+The strip at the top holds one tab per project. **+** opens another project (one you used before, or any folder) in a new tab, up to 4. Each tab is a full copy of the app with its own thread, planner conversation, PLAN.md, coder run, Stop button and history, so both can work at the same time. A dot on a tab pulses while its run is going and stays lit when it finished while you were on another tab. Closing a tab stops its run and archives its thread; the open tabs come back when the app restarts.
+
+Settings (planner, coder, backups, appearance) are shared by all tabs, and saving a new planner or coder stops every tab's run. Free-plan rate limits are shared too, so two runs reach them sooner. A coder on your own GPU serves one request at a time, so two local runs take turns. The same folder cannot be open in two tabs.
 
 ## Stream = notifications
 
@@ -146,7 +182,7 @@ A boot screen shows each system coming online:
 | Local coder (Inkling) | depends on the mode (see *The local coder* below): **Run it here** starts llama-server with the .gguf and waits until the model is in the GPU (about 15-35 s); **Atomic Chat** starts the app if its API is down; **My own server** only checks that it answers |
 | OpenCode | checks `opencode` is on PATH |
 | offload.ps1 | checks the script exists |
-| Project folder | checks it exists and is a git repo |
+| Project folder | checks it exists (it does not have to be a git repo) |
 
 When all are green the screen fades out. If something fails it stays up with the fix (for example "run claude, then /login"), plus **Planner settings**, **Retry** and **Continue anyway**.
 
@@ -160,19 +196,39 @@ You do not need the Claude desktop app: the planner talks to Claude only through
 
 ## The local coder (no Atomic Chat needed)
 
-Settings (gear, or click the Inkling pill) has a second page, **Local coder**, with three modes:
+What you type in Settings stays while you switch tabs, and is saved when you close it (**Done**, Esc or a click outside). **Discard changes** closes without saving.
+
+Settings (gear, or click the Inkling pill) has a second page, **Local coder**, with four modes:
 
 - **Run it here** (default): the app starts `llama-server.exe` itself with a `.gguf` model and stops it when the app closes. It finds the llama-server build and the models Atomic Chat downloaded, so Inkling works with Atomic Chat closed. Any other llama-server build or `.gguf` works too: pick the files, the port, the context size and (optionally) your own flags. If something already serves a model on that port, the app uses it instead of starting a second copy.
 - **My own server**: any OpenAI-compatible server you run (Ollama `http://127.0.0.1:11434/v1`, LM Studio `http://127.0.0.1:1234/v1`, vLLM, …). **Load list** shows its models; pick one.
 - **Atomic Chat**: the old way; the app starts Atomic Chat if its API is down.
+- **Cloud AI**: the coder runs on a cloud provider instead of your GPU (NVIDIA, Groq, OpenRouter, Google, Requesty, … or a custom OpenAI-compatible URL). It is always a **separate** AI from the planner: the same provider and model as the planner is refused (in both Settings pages, at boot and before a run), the planner's model is left out of **Load list**, and the form starts on another provider you have a key for. Same provider with a different model is fine. Pick the provider and paste its API key; keys are kept once per provider and shared with the planner, so a key you already saved for the planner works here too (the Custom provider keeps its own). **Load list** shows only that provider's free models that take tool calls (the coder edits files through tools); **Test** sends one tiny request with tools. The key never goes into `state/opencode.json`: OpenCode reads it from the `TOKEN_ORCH_CODER_KEY` environment variable the app sets, and offload.ps1 gets `-NoModelCheck` instead of waiting for a local server. llama-server is stopped while the coder is in the cloud, and the speed meter (which reads llama-server) is off.
 
 Name and colour are yours too: the node, the pill and the stream use them. **Test** sends a one-word prompt to the model. OpenCode reaches the model through `state/opencode.json` (a provider called `tolocal`, passed with `OPENCODE_CONFIG`; it is merged with your own OpenCode config), and offload.ps1 gets `-Model`, `-Api` and `-NoAutostart`. llama-server's output goes to `state/llama-server.log`.
 
 ## The planner already knows the project
 
-Every planner turn starts with a **project briefing** the app builds fresh: `Brain.md` and `STATE.md`, the project instructions (`CLAUDE.md` for cloud models, since Claude Code loads it by itself; `AGENTS.md` and `README.md`, or only their heading outline with line numbers when they are big), Claude's memory notes for the project, a file map (one line per folder), the git branch, recent commits and uncommitted changes, the previous PLAN.md and which local coder is set up. The working procedure comes with it: any change bigger than a line or two goes to the local coder without asking (write PLAN.md from the template, set STATE.md's current task, end with `HANDOFF: offload`), then review and keep Brain.md and STATE.md up to date. So you can type the request straight away, with no "read the markdown files first" preamble.
+Every planner conversation starts with a **project briefing** the app builds: `Brain.md` and `STATE.md`, the project instructions (`CLAUDE.md` for cloud models, since Claude Code loads it by itself; `AGENTS.md` and `README.md`, or only their heading outline with line numbers when they are big), Claude's memory notes for the project, a file map (one line per folder), the git branch, recent commits and uncommitted changes, the previous PLAN.md and which local coder is set up. The working procedure comes with it: any change bigger than a line or two goes to the local coder without asking (write PLAN.md from the template, set STATE.md's current task, end with `HANDOFF: offload`), then review and keep Brain.md and STATE.md up to date. So you can type the request straight away, with no "read the markdown files first" preamble.
 
 When the app opens (and after switching the planner or the project) a card shows what the planner was briefed on, and the graph plays the briefing flowing into the planner. Claude gets the briefing with `--append-system-prompt-file`; a cloud model gets it in its system message.
+
+## Playing a game while the coder works
+
+The coder's test runs can use every CPU core for minutes, which makes a game stutter. So the coder, offload.ps1 and the acceptance checks run at below-normal priority, and on a CPU with efficiency cores only on those (`background.py`). Checks take longer that way; `"coder_background": false` in config.json gives them the whole CPU again. The planner and a local model server (llama-server) are not limited. The window draws at most 144 frames a second, and 10 while another window has the focus.
+
+## Small conversations, and what they save
+
+A long conversation is sent again with every step, so the app keeps it small, whichever planner is active (`context_budget.py`):
+
+- **Only what changed:** the briefing is given once, when a conversation starts, and then stays the same to the letter. Later messages carry only its changed lines (not with Claude Code, see below). That keeps the provider's cache of the conversation valid.
+- **Fresh starts:** when a task is finished (something changed, the checks passed, the planner is not waiting for your answer), or a question that changed nothing was answered and an hour has passed) and the conversation has grown big, your next request starts a new one with a recap of the last four requests. The Stream and History keep everything. With Claude Code only after an hour's break (its cache has expired then, so a new start is cheaper at once), when the conversation grew by 15k tokens or more. Other planners: at 80k. Your own numbers in `fresh_context` in config.json win. It does not happen after every task because a fresh start has a price of its own: the briefing is read, and cached, again.
+- **A heads-up:** when a task is done and the conversation has reached 120k tokens (`notify` in `fresh_context`, 0 turns it off), a notification says a fresh start would likely pay off, with a **Start fresh** button. It appears once per conversation and changes nothing by itself.
+- **Claude Code only (automatic):** a new conversation starts with just the tools the permission rules allow (the app's `allowed_tools` plus your own Claude settings), without other tools, the skill list and MCP servers: about 11k tokens less with every step. What costs Claude extra is off while it is the planner, and on again with any other: briefing updates, and fresh starts in the middle of the work. The Savings tab can allow them for Claude too (what Claude wrote itself is still not sent back to it, and it starts fresh once carrying the conversation has cost as much as a new start).
+- **Fewer steps:** every step reads the whole conversation again. So the planner types its plan into the reply and the app saves it as PLAN.md (on for Claude, off for other planners), and the app itself sets and clears the "Current task:" line in STATE.md. That is one step less per plan and one per finished run.
+- **Cloud API planner:** a text attachment is sent for the request it came with, not for ever; file contents the planner wrote and long app messages shrink once they are old. What you are asking right now is never dropped, however long the turn gets.
+
+The **Savings** tab shows what this does: what the planner's turns really used, next to an estimate of the same turns done the old way, in dollars at API prices (Claude, or a cloud model with prices in Settings) and in tokens, by cause and by request. Every setting has its own switch there, which counts from the next message on (the smaller Claude start: from the next new conversation). Claude Code and the other planners each have their own set (`savers` in config.json), so switching the planner switches the settings too. The numbers are kept in `state/savings.jsonl`.
 
 ## Watching a request
 
@@ -193,6 +249,16 @@ Click the paperclip in the prompt box, drop files anywhere on the window, or pas
 - **Claude:** files are saved in `state/uploads/` (outside the project, so nothing lands in git). Claude gets their paths and opens them with its Read tool, which shows pictures and PDFs. Each read appears on the graph as a tool card.
 - **Cloud models:** pictures (PNG, JPEG, GIF, WebP) are sent as images, so pick a model that accepts images. Text and code files are sent as text, and other file types are only named. A picture costs tokens once: later turns get a short note instead of the image.
 - Uploads older than 14 days are deleted when the app starts. Uploaded files are served back for preview only. Anything that isn't a plain picture downloads instead of opening, so an attached web page can never run inside the app.
+
+## Talk instead of typing (dictation)
+
+Hold **Ctrl+Space** and talk, then let go. Or click the mic in the prompt box to start, and click it again to stop. **Esc** cancels. The text goes into the prompt at the cursor, so you can fix it before you send it. The mic's ring grows with your voice while it listens.
+
+- It uses Groq's free Whisper (`whisper-large-v3-turbo`), so your GPU is left alone. It uses the same Groq key as the planner and coder settings (or `GROQ_API_KEY`). Get one free at console.groq.com/keys. If you never add a card to the Groq account, nothing can be charged: past the free daily limit (about 8 hours of audio), Groq refuses until the limit resets, and the app tells you so.
+- Clips with no speech aren't sent, because Whisper makes up words for silence and every clip counts against the free limit.
+- The recording leaves your machine and goes to Groq.
+- `config.json` > `dictation`: `model`, and `language` (`""` detects the language; `"en"` is a little faster and makes fewer mistakes when you only speak English).
+- If Windows blocks the microphone, allow it in Settings > Privacy & security > Microphone, including "Let desktop apps access your microphone".
 
 ## Setting up a project's brain
 
@@ -242,16 +308,25 @@ as a failed tool card and, at the end of the turn, a red "blocked by the allowli
 | File | What |
 |---|---|
 | `server.py` | Standard-library server: runs the planner and offload.ps1, watches the brain files, streams events (SSE) |
+| `tabs.py` | Project tabs: which tab a request and its threads belong to |
+| `static/tabs.html` | The tab strip; each tab is a frame showing the app |
+| `state/tabs.json`, `state/tabs/<n>/` | The open tabs, and the thread and conversation files of tabs 2-4 (tab 1 uses `state/` as before) |
+| `fallback.py` | Backup models: failure types, who is out until when, backup order, the handover file |
+| `background.py` | Runs the coder and checks at low priority on the efficiency cores |
+| `context_budget.py` | Keeps planner conversations small (briefing changes, history, fresh starts) and the savings ledger |
+| `tests/` | `python -m unittest discover tests` |
 | `uploads.py` | Attachments: storage in `state/uploads/`, and how each planner gets them |
 | `outside.py` | Read-only watcher for Claude Code sessions and offload runs started outside the app (Tasks drawer) |
 | `cloud_planner.py` | Cloud planner: provider presets, the sandboxed project tools, streaming OpenAI-compatible client |
 | `local_llm.py` | The local coder: runs llama-server (or uses Atomic Chat / your own server), writes `state/opencode.json` |
 | `live_coder.py` | Live view of the local coder: the app's `opencode serve`, its event stream, and the speed meter |
 | `static/index.html`, `style.css`, `app.js` | The UI: canvas neural network + stream, brain and plan panels |
+| `static/solar.js`, `planets.js`, `mission.js` | The 3D solar system view, its planets, and Mission Control with its radio link |
 | `config.json` | Created on first run: port, claude.exe path, offload.ps1 path, projects, brain files, allowlist, `planner`, `local` (the local coder) |
 | `state/context/claude_briefing.md` | The latest briefing handed to Claude (the cloud planner gets the same text in its system message) |
 | `state/opencode.json`, `state/llama-server.log`, `state/opencode-serve.log` | OpenCode's provider for the local coder, llama-server's output, and the live-view server's output |
 | `state/secrets.json` | API keys saved in Settings (local only; `state/` is git-ignored) |
+| `state/context_state.json`, `state/savings.jsonl` | The briefing the current conversation was given and its recaps; what each planner turn used and saved |
 | `state/cloud_history.json` | The cloud planner's conversation for the current thread |
 | `state/app_sessions.json` | Claude session ids this app started, so Tasks can leave them out |
 | `state/thread.jsonl` | The current thread's events (reload the page and everything replays) |
@@ -264,8 +339,8 @@ as a failed tool card and, at the end of the turn, a red "blocked by the allowli
 ## Notes
 
 - Saving the planner or the local coder while a request runs stops that request first; the change applies right away (no restart).
-- One run at a time. **Stop** kills the planner (Claude's process, or the cloud request) or the offload run (whole process tree).
-- Switching project starts a new thread (planner conversations are tied to a folder). The project must be a git repo for offload.ps1.
+- One run at a time per tab. **Stop** kills the planner (Claude's process, or the cloud request) or the offload run (whole process tree).
+- A tab keeps its folder (planner conversations are tied to it); to work in another one, open it with **+**. The project does not have to be a git repo: without one, offload.ps1 tracks changes in a private snapshot under `offload\state\shadow` and adds nothing to the project.
 - The server only listens on 127.0.0.1 and rejects POSTs without its own header, so other websites can't drive it.
 - Local token counts are estimates (characters / 4); Claude's come from the CLI's usage report; a cloud planner's come from the provider (shown with ≈ when the provider sends none).
 - **API ≈ cost** for Claude is what those turns would cost on the API; for a cloud planner it uses the prices you set in Settings. On a Pro subscription you are not charged it; the turns use your plan's usage limits (shared with claude.ai and the desktop app).
@@ -273,6 +348,7 @@ as a failed tool card and, at the end of the turn, a red "blocked by the allowli
 
 ## Look
 
+- Two views, in Settings > Appearance: the **Classic graph** described below, and the **Solar system**, a 3D view with its own black-and-white look. Click a planet, the station or Mission Control to fly to it.
 - Warm plaster-and-ink palette with Geist / Geist Mono type, and a short 3D marble hallway that fills the whole window (CSS perspective: tiled floor with a runner, coffered ceiling, columns, a lit doorway at the end). The network stands on a marble pedestal partway down the hall, under a spotlight. Resize the window and the hall and pedestal re-fit. The graph keeps its own node colours.
 - Two moods: **Hall** (warm dark, default) and **Plaster** (light). Switch with the ☀ button in the header; the choice is remembered in the browser.
 - The marble is generated in the page (SVG noise), so there are no image files. No statue art is included; drop in your own image if you want one.

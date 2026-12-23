@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orchestrator as the ISS (mockup)</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap');
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #f4f4f2; font: 300 11px/1.5 ui-monospace, Consolas, monospace; }
+  canvas { display: block; }
+  nav { position: fixed; top: 14px; right: 14px; display: flex; gap: 6px; }
+  button { background: rgba(0,0,0,.6); color: #f4f4f2; border: 1px solid #555; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button.on { background: #f4f4f2; color: #000; }
+  .lbl { text-align: center; white-space: nowrap; pointer-events: none; }
+  .lbl b { display: block; font: 500 14px/1.1 "Cormorant Garamond", serif; letter-spacing: .32em; text-transform: uppercase; }
+  .lbl span { color: #a9a9a6; font-size: 9.5px; }
+  p { position: fixed; left: 14px; bottom: 10px; margin: 0; color: #888; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<nav>
+  <button data-v="close" class="on">Station close-up</button>
+  <button data-v="system">In the system</button>
+  <button data-c="1">Message waiting here</button>
+</nav>
+<p>Mockup only. Drag to look around, scroll to zoom.</p>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; document.body.prepend(renderer.domElement);
+const css = new CSS2DRenderer(); css.setSize(innerWidth, innerHeight);
+Object.assign(css.domElement.style, { position: 'fixed', top: 0, left: 0, pointerEvents: 'none' }); document.body.appendChild(css.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, .1, 4000);
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+const sunLight = new THREE.DirectionalLight('#fff2dc', 3.4); sunLight.position.set(-14, 18, 40); scene.add(sunLight);
+scene.add(new THREE.HemisphereLight('#404858', '#3a5a86', .7));
+
+const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .55, metalness: .25, ...o });
+const WHITE = mat('#dcdcd6'), GREY = mat('#9a9a96', { metalness: .55 }), DARK = mat('#2a2a2c'), GOLD = mat('#c99a44', { metalness: .8, roughness: .3 });
+
+/* ------------------------------------------------ the station: truss along x, solar wings up and down, modules fore and aft (z) */
+const iss = new THREE.Group();
+const add = (geo, m, x = 0, y = 0, z = 0, parent = iss) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const cyl = (r, l, s = 24) => new THREE.CylinderGeometry(r, r, l, s);
+const beam = (a, b, r, m = GREY, parent = iss) => { const d = b.clone().sub(a), o = add(cyl(r, d.length(), 6), m, 0, 0, 0, parent); o.position.copy(a).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return o; };
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// lattice truss
+const HALF = 10.6, S = .28;
+for (const [y, z] of [[S, S], [S, -S], [-S, S], [-S, -S]]) beam(V(-HALF, y, z), V(HALF, y, z), .045);
+for (let x = -HALF, i = 0; x < HALF - .1; x += .66, i++) {
+  const u = i % 2 ? S : -S;
+  beam(V(x, u, S), V(x + .66, -u, S), .022); beam(V(x, u, -S), V(x + .66, -u, -S), .022); beam(V(x, S, u), V(x + .66, S, -u), .022);
+}
+for (let x = -HALF + .6; x < HALF; x += 1.35) add(box(.7, .34, .4), Math.round(x * 3) % 3 ? WHITE : GREY, x, 0, 0);
+
+// eight solar wings (two blankets and a mast each)
+const cells = (base, line) => tex(128, 512, (g, w, h) => {
+  g.fillStyle = base; g.fillRect(0, 0, w, h); g.strokeStyle = line; g.lineWidth = 1.5;
+  for (let y = 0; y <= h; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  for (let x = 0; x <= w; x += 16) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+});
+const amber = cells('#8a4f16', '#e3a53c'), blue = cells('#1c2340', '#7f8bb4');
+const panelMat = t => new THREE.MeshStandardMaterial({ map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: .25, metalness: .5, roughness: .35, side: THREE.DoubleSide });
+const wingsP = [];
+for (const x of [-10.2, -7.6, 7.6, 10.2]) {
+  const joint = new THREE.Group(); joint.position.x = x; iss.add(joint); wingsP.push(joint);
+  add(cyl(.2, .7), GREY, 0, 0, 0, joint).rotation.z = Math.PI / 2;
+  const m = panelMat(x < 0 ? amber : blue);
+  for (const up of [1, -1]) {
+    add(cyl(.07, 6.6, 8), DARK, 0, up * 3.9, 0, joint);
+    for (const side of [-1, 1]) {
+      add(box(.72, 6.2, .03), m, side * .52, up * 4, 0, joint);
+      add(box(.04, 6.25, .06), GOLD, side * .9, up * 4, 0, joint);
+    }
+    add(box(1.9, .1, .1), WHITE, 0, up * 7.14, 0, joint);
+  }
+}
+
+// white radiators hanging below the truss
+const rad = tex(128, 256, (g, w, h) => { g.fillStyle = '#eef0f0'; g.fillRect(0, 0, w, h); g.fillStyle = '#b9bec2'; for (let y = 0; y < h; y += 42) g.fillRect(0, y, w, 3); g.fillRect(w / 2, 0, 2, h); });
+const radM = new THREE.MeshStandardMaterial({ map: rad, roughness: .6, side: THREE.DoubleSide });
+for (const s of [-1, 1]) {
+  const bank = new THREE.Group(); bank.position.set(s * 3.9, -.3, -.3); bank.rotation.set(.55, 0, s * -.12); iss.add(bank);
+  for (let i = -1; i <= 1; i++) add(box(.72, 2.7, .05), radM, i * .82, -1.45, 0, bank);
+  for (const x of [s * 7.6, s * 10.2]) { const r = add(box(.62, 2.1, .05), radM, x, -1.1, -.55); r.rotation.x = .5; }
+}
+
+// pressurised modules: a fore-aft stack with cross modules, the Kibo drum, the Russian end with its own small wings
+const ribbed = (r, l, m = WHITE) => { const g = new THREE.Group(); add(cyl(r, l), m, 0, 0, 0, g); for (const k of [-.5, -.17, .17, .5]) add(new THREE.TorusGeometry(r, .035, 6, 32), GREY, 0, k * l, 0, g).rotation.x = Math.PI / 2; for (const k of [-1, 1]) add(new THREE.CylinderGeometry(k > 0 ? r * .45 : r, k > 0 ? r : r * .45, .24, 24), GREY, 0, k * (l / 2 + .12), 0, g); iss.add(g); return g; };
+const put = (g, x, y, z, rx = 0, rz = 0) => { g.position.set(x, y, z); g.rotation.set(rx, 0, rz); return g; };
+const AX = Math.PI / 2;
+put(ribbed(.56, 1.9), 0, -.65, .2, AX);      // lab
+put(ribbed(.6, 1.3), 0, -.65, 2.1, AX);      // node
+put(ribbed(.5, 1.5), 0, -.65, -1.7, AX);
+put(ribbed(.56, 1.8), 1.5, -.65, 2.1, 0, AX);
+put(ribbed(.56, 1.6), -1.5, -.65, 2.1, 0, AX);
+put(ribbed(.62, 1.1, GREY), -1.6, .25, 2.1);  // Kibo's drum on top
+put(ribbed(.44, 1.7), 0, -.65, 3.9, AX);
+put(ribbed(.52, 1.5, mat('#c9c4b4')), 0, -.65, 5.8, AX);
+put(ribbed(.38, 1.1, DARK), 0, -1.7, 5.8);
+const ruM = panelMat(cells('#33405e', '#c3cbe0'));
+for (const s of [-1, 1]) add(box(3, .62, .03), ruM, s * 2.1, -.65, 5.8).rotation.x = -.5;
+// robot arm and dishes
+beam(V(-2.6, .35, 0), V(-1.9, 1.7, .5), .07, WHITE); beam(V(-1.9, 1.7, .5), V(-.6, 1.5, .9), .06, WHITE); add(new THREE.SphereGeometry(.13, 12, 12), DARK, -1.9, 1.7, .5);
+for (const [x, z] of [[.9, 0], [2.4, .2]]) { beam(V(x, .3, z), V(x, 1.05, z), .025); const d = add(new THREE.SphereGeometry(.34, 20, 10, 0, Math.PI * 2, 0, .9), WHITE, x, 1.3, z); d.rotation.x = Math.PI * .85; }
+for (let i = 0; i < 70; i++) { const x = ((i * 37) % 200 - 100) / 11; add(box(.12 + (i % 3) * .07, .1 + (i % 4) * .05, .14), [WHITE, GREY, GOLD, DARK][i % 4], x, (i % 2 ? .38 : -.38), ((i * 13) % 9 - 4) * .08); }
+
+/* ------------------------------------------------ waiting here: the Orion capsule docks and two astronauts spacewalk */
+const crew = new THREE.Group(); iss.add(crew); crew.visible = false;
+const orion = new THREE.Group(); crew.add(orion); orion.rotation.x = -AX;
+add(new THREE.CylinderGeometry(.2, .58, .7, 32), mat('#e8e8e4'), 0, 0, 0, orion);
+add(cyl(.56, .8), WHITE, 0, -.75, 0, orion);
+add(new THREE.CylinderGeometry(.2, .34, .35, 20), DARK, 0, -1.32, 0, orion);
+for (let i = 0; i < 4; i++) { const g = new THREE.Group(); g.rotation.y = i * AX + AX / 2; orion.add(g); add(box(1.7, .03, .36), ruM, 1.4, -.8, 0, g); }
+const astro = () => { const g = new THREE.Group(); add(new THREE.CapsuleGeometry(.14, .22, 6, 12), WHITE, 0, 0, 0, g); add(new THREE.SphereGeometry(.13, 16, 12), WHITE, 0, .34, 0, g); add(new THREE.SphereGeometry(.095, 16, 12), GOLD, 0, .34, .07, g); add(box(.24, .3, .13), GREY, 0, .05, -.18, g); for (const s of [-1, 1]) { beam(V(s * .14, .12, 0), V(s * .32, -.02, .16), .05, WHITE, g); beam(V(s * .08, -.22, 0), V(s * .12, -.52, .04), .06, WHITE, g); } g.scale.setScalar(1.15); crew.add(g); return g; };
+const walkers = [{ a: astro(), from: V(.3, -.1, 4.6), at: V(2.6, 1.3, 3.6) }, { a: astro(), from: V(-.3, -.1, 4.6), at: V(-4.6, 1.2, 1.2) }];
+for (const w of walkers) { w.line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([w.from, w.at]), new THREE.LineBasicMaterial({ color: '#d8c27a' })); crew.add(w.line); }
+
+/* ------------------------------------------------ Earth below, stars, and the whole-system view */
+const stars = new THREE.BufferGeometry(), sp = [];
+for (let i = 0; i < 1800; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(900); sp.push(v.x, v.y, v.z); }
+stars.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ size: 1.4, sizeAttenuation: false, color: '#aaa' })));
+const clouds = tex(2048, 1024, (g, w, h) => { g.fillStyle = '#285687'; g.fillRect(0, 0, w, h); let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2600; i++) { const x = rnd() * w, y = rnd() * h; for (let j = 0; j < 7; j++) { const px = x + rnd() * 70 - 35, py = y + rnd() * 22 - 11, s = 4 + rnd() * 18, gr = g.createRadialGradient(px, py, 0, px, py, s); gr.addColorStop(0, 'rgba(240,244,250,.38)'); gr.addColorStop(1, 'rgba(240,244,250,0)'); g.fillStyle = gr; g.fillRect(px - s, py - s, s * 2, s * 2); } } });
+const earth = new THREE.Group(); earth.position.set(0, -215, -40); scene.add(earth);
+const globe = add(new THREE.SphereGeometry(200, 128, 96), new THREE.MeshStandardMaterial({ map: clouds, roughness: 1 }), 0, 0, 0, earth);
+add(new THREE.SphereGeometry(204, 128, 96), new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: 'varying vec3 n; varying vec3 v; void main(){ vec4 m = modelViewMatrix * vec4(position,1.); n = normalize(normalMatrix*normal); v = normalize(-m.xyz); gl_Position = projectionMatrix*m; }',
+  fragmentShader: 'varying vec3 n; varying vec3 v; void main(){ float f = clamp(-dot(n,v)*5.2, 0., 1.); gl_FragColor = vec4(.25,.6,1., pow(f,1.6)); }' }), 0, 0, 0, earth);
+scene.add(iss);
+
+const system = new THREE.Group(); scene.add(system); system.visible = false;
+add(new THREE.SphereGeometry(3, 48, 32), new THREE.MeshBasicMaterial({ color: '#ffc45c' }), 0, 0, 0, system);
+system.add(new THREE.PointLight('#ffe2bf', 500, 0, 1.6));
+const label = (name, sub, parent, y) => { const e = document.createElement('div'); e.className = 'lbl'; e.innerHTML = `<b>${name}</b><span>${sub}</span>`; const o = new CSS2DObject(e); o.position.y = y; parent.add(o); return o; };
+label('Brain', 'knowledge', system, 4.4);
+const ISS_AT = V(8.6, 0, 6);
+for (const r of [10.5, 16, 23]) { const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([...Array(160)].map((_, i) => V(Math.cos(i / 160 * 6.283) * r, 0, Math.sin(i / 160 * 6.283) * r))), new THREE.LineBasicMaterial({ color: '#333' })); system.add(l); }
+const saturn = add(new THREE.SphereGeometry(1.7, 40, 30), mat('#d9b97c', { metalness: 0 }), -13, 0, 9.3, system);
+const ring = add(new THREE.RingGeometry(2.2, 3.4, 64), new THREE.MeshBasicMaterial({ color: '#8d7c58', side: THREE.DoubleSide, transparent: true, opacity: .7 }), 0, 0, 0, saturn); ring.rotation.x = -1.25;
+label('Claude', 'planner', saturn, 3);
+const uranus = add(new THREE.SphereGeometry(1.5, 40, 30), mat('#8fd6dc', { metalness: 0 }), 19, 0, -13, system); label('Inkling', 'local coder', uranus, 2.6);
+const tag = label('Orchestrator', 'token router', iss, 9.5);
+
+/* ------------------------------------------------ views */
+let view = 'close';
+function setView(v) {
+  view = v; const close = v === 'close';
+  earth.visible = close; system.visible = !close; sunLight.intensity = close ? 3.4 : 1.6;
+  iss.scale.setScalar(close ? 1 : .22); iss.position.copy(close ? V(0, 0, 0) : ISS_AT); tag.position.y = close ? 9.5 : 12; tag.visible = !close;
+  if (close) { camera.position.set(8, 4.5, 28); controls.target.set(0, -.6, 0); }
+  else { camera.position.set(9, 15, 34); controls.target.set(1, 0, 2); }
+  document.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+}
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => setView(b.dataset.v));
+const cb = document.querySelector('[data-c]'); cb.onclick = () => { crew.visible = !crew.visible; cb.classList.toggle('on', crew.visible); t0 = performance.now(); };
+let t0 = 0;
+orion.position.set(0, -.65, 7.2);
+setView('close');
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); css.setSize(innerWidth, innerHeight); });
+renderer.setAnimationLoop(now => {
+  const t = now / 1000, k = Math.min(1, (now - t0) / 4000), e = 1 - (1 - k) ** 3;
+  iss.rotation.set(Math.sin(t * .11) * .03, view === 'close' ? Math.sin(t * .07) * .12 : -.5, 0);
+  wingsP.forEach(j => j.rotation.x = Math.sin(t * .15) * .25);
+  orion.position.z = 7.75 + (1 - e) * 9;
+  for (const [i, w] of walkers.entries()) {
+    const out = Math.max(0, Math.min(1, (now - t0 - 4000 - i * 900) / 3000));
+    w.a.visible = w.line.visible = out > 0;
+    w.a.position.lerpVectors(w.from, w.at, out); w.a.position.y += Math.sin(t * 1.3 + i * 2) * .15; w.a.rotation.z = Math.sin(t * .6 + i) * .35;
+    w.line.geometry.setFromPoints([w.from, w.a.position]);
+  }
+  globe.rotation.set(t * .006, 0, Math.PI / 2);
+  controls.update(); renderer.render(scene, camera); css.render(scene, camera);
+});
+</script>
+</body>
+</html>

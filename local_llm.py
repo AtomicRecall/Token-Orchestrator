@@ -61,6 +61,10 @@ def find_models() -> list[dict]:
     return out
 
 
+CODER_KEY_ENV = "TOKEN_ORCH_CODER_KEY"   # a cloud coder's API key reaches opencode through this env var
+EDIT_GUARD = Path(__file__).resolve().parent / "opencode_plugins" / "edit_guard.js"   # opencode plugin for the coder
+
+
 def normalize(cfg: dict | None, legacy: dict | None = None) -> dict:
     """Fill the local section with defaults; the first time, carry over the old atomic_* settings."""
     legacy = legacy or {}
@@ -75,7 +79,7 @@ def normalize(cfg: dict | None, legacy: dict | None = None) -> dict:
         ms = find_models()
         hit = next((m for m in ms if m["id"] == c.get("model")), ms[0] if ms else None)
         c["gguf"] = hit["path"] if hit else ""
-    if c["mode"] not in ("llama", "atomic", "server"):
+    if c["mode"] not in ("llama", "atomic", "server", "cloud"):
         c["mode"] = "llama"
     if c.get("args") in OLD_DEFAULT_ARGS:   # an earlier default, never edited by the user
         c["args"] = list(DEFAULT_ARGS)
@@ -138,7 +142,7 @@ class LocalModel:
 
     def describe(self, c: dict) -> str:
         return {"llama": "llama-server (run by this app)", "atomic": "Atomic Chat",
-                "server": "your local server"}[c["mode"]]
+                "server": "your local server", "cloud": "a cloud AI"}[c["mode"]]
 
     # ---------------------------------------------------------------- start / stop
     def stop(self) -> None:
@@ -236,21 +240,34 @@ class LocalModel:
         return False, f"llama-server did not answer in time: {self.log_tail()}"
 
     # ---------------------------------------------------------------- opencode
-    def opencode_config(self, c: dict) -> tuple[Path, str]:
-        """Write state/opencode.json (provider 'tolocal') and return (path, model for opencode -m)."""
+    def opencode_config(self, c: dict, key_tag: str = "", instructions: list[str] | None = None,
+                        dest: Path | None = None) -> tuple[Path, str]:
+        """Write dest (default state/opencode.json) (provider 'tolocal') and return (path, model for opencode -m).
+        A cloud coder's key is never written here: opencode reads it from the env var CODER_KEY_ENV.
+        key_tag (a short hash of the key) changes the file when the key changes, so `opencode serve` restarts."""
         mid = model_id(c)
+        cloud = c.get("mode") == "cloud"
+        zen = cloud and c.get("preset") == "zen"   # OpenCode Zen: opencode's own provider, no endpoint or key to set
         conf = {"$schema": "https://opencode.ai/config.json",
-                "provider": {"tolocal": {
-                    "npm": "@ai-sdk/openai-compatible", "name": f"{c.get('name') or 'Local'} (Token Orchestrator)",
-                    "options": {"baseURL": api_url(c), "apiKey": "not-needed"},
+                "provider": {} if zen else {"tolocal": {
+                    "npm": "@ai-sdk/openai-compatible",
+                    "name": f"{c.get('name') or 'Local'} (Token Orchestrator{' · ' + key_tag if cloud and key_tag else ''})",
+                    "options": {"baseURL": api_url(c), "apiKey": "{env:%s}" % CODER_KEY_ENV if cloud else "not-needed"},
                     "models": {mid: {"name": c.get("name") or mid, "tool_call": True,
-                                     "limit": {"context": int(c.get("context") or 131072), "output": 16384}}}}}}
+                                     "limit": {"context": int(c.get("context") or 131072), "output": 16384}}}}},
+                # drop old tool outputs (whole-file reads) before the context fills: fewer compactions, and
+                # small coders tend to fall into repetition loops while writing a compaction summary
+                "compaction": {"auto": True, "prune": True},
+                # clearer errors for the edit failures coders loop on (whitespace-stripping APIs, resent edits)
+                "plugin": [str(EDIT_GUARD)] if EDIT_GUARD.exists() else []}
+        if instructions:   # extra files the coder reads first (a coder that takes over a half-done plan)
+            conf["instructions"] = [str(p).replace("\\", "/") for p in instructions]
         self.state_dir.mkdir(exist_ok=True)
-        path = self.state_dir / "opencode.json"
+        path = dest or self.state_dir / "opencode.json"
         txt = json.dumps(conf, indent=2)
         if not path.exists() or path.read_text(encoding="utf-8") != txt:
             path.write_text(txt, encoding="utf-8")
-        return path, f"tolocal/{mid}"
+        return path, f"opencode/{mid}" if zen else f"tolocal/{mid}"
 
 
 def host_port(api: str) -> tuple[str, int]:

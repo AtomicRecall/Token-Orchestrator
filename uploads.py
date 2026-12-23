@@ -5,8 +5,9 @@ Stored under state/uploads/<id>/<name> (outside the project, so nothing lands in
     (Read understands images and PDFs); the folder is passed with --add-dir.
   * Cloud planner: images go inline as image_url parts (data URLs), text files are
     inlined as text, other files are only named (the model cannot open them).
-History keeps a small reference ("upload:<id>") instead of the bytes; it is expanded
-for the turn that sent the file, and older turns get a one-line note instead.
+History keeps a small reference ("upload:<id>", "upload_text:<id>") instead of the contents; it is
+expanded for the whole request that sent the file (the app's own follow-up messages included), and
+earlier requests get a one-line note instead.
 """
 from __future__ import annotations
 
@@ -19,10 +20,14 @@ import shutil
 import time
 from pathlib import Path
 
+from context_budget import request_start
+
 MAX_FILE = 25 * 1024 * 1024          # per file
 MAX_FILES = 10                       # per message
 MAX_INLINE_TEXT = 60_000             # chars of one text file given to a cloud model
 MAX_INLINE_TOTAL = 150_000
+TEXT_REF = "upload_text:"
+OLD_INLINE = "===== attached file: "     # how text files were kept in history before references
 MAX_CLOUD_IMAGE = 15 * 1024 * 1024   # providers reject bigger images
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 TEXT_EXT = {".txt", ".md", ".py", ".js", ".ts", ".tsx", ".jsx", ".json", ".jsonl", ".csv", ".tsv", ".html", ".htm",
@@ -124,21 +129,14 @@ def cloud_content(text: str, files: list[dict]) -> list | str:
     """User message content with references (expanded by expand_history)."""
     if not files:
         return text
-    parts, notes, budget = [], [], MAX_INLINE_TOTAL
+    parts, notes = [], []
     for f in files:
         if f["kind"] == "image" and f["size"] <= MAX_CLOUD_IMAGE:
             parts.append({"type": "image_url", "image_url": {"url": "upload:" + f["id"]}, "_name": f["name"]})
             notes.append(f"- {f['name']} (picture, shown below)")
         elif f["kind"] == "text":
-            try:
-                body = Path(f["path"]).read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                body = ""
-            cut = body[:min(MAX_INLINE_TEXT, max(0, budget))]
-            budget -= len(cut)
-            more = f"\n[... {len(body) - len(cut)} more characters not included]" if len(cut) < len(body) else ""
             notes.append(f"- {f['name']} (text file, contents below)")
-            parts.append({"type": "text", "text": f"===== attached file: {f['name']} =====\n{cut}{more}"})
+            parts.append({"type": "text", "text": TEXT_REF + f["id"], "_name": f["name"], "_size": f["size"]})
         else:
             notes.append(f"- {f['name']} ({f['kind']}, {size_label(f['size'])}): you cannot open this file type; "
                          "say so if it matters")
@@ -157,21 +155,63 @@ def _data_url(store: Store, uid: str) -> str | None:
     return f"data:{m['type']};base64," + base64.b64encode(data).decode("ascii")
 
 
-def expand_history(store: Store, history: list[dict]) -> list[dict]:
-    """Bytes for the newest user message's pictures; a short note for older ones."""
-    last_user = max((i for i, m in enumerate(history) if m.get("role") == "user"), default=-1)
+def _text_ref(p: dict) -> bool:
+    return p.get("type") == "text" and str(p.get("text") or "").startswith(TEXT_REF)
+
+
+def _text_chars(p: dict) -> int:
+    """Characters a text attachment takes when it is given to the model."""
+    if _text_ref(p):
+        return min(MAX_INLINE_TEXT, int(p.get("_size") or 0))
+    t = str(p.get("text") or "")
+    return len(t) if p.get("type") == "text" and t.startswith(OLD_INLINE) else 0
+
+
+def attached_chars(history: list[dict], request: int, limit: int = MAX_INLINE_TOTAL) -> tuple[int, int]:
+    """(characters the current request's text files add, characters left out because they belong to earlier ones)."""
+    now = old = 0
+    for i, m in enumerate(history):
+        if m.get("role") == "user" and isinstance(m.get("content"), list):
+            n = sum(_text_chars(p) for p in m["content"])
+            if i == request:
+                now += min(n, limit)
+            else:
+                old += min(n, MAX_INLINE_TOTAL)
+    return now, old
+
+
+def expand_history(store: Store, history: list[dict], limit: int = MAX_INLINE_TOTAL, keep_old: bool = False) -> list[dict]:
+    """File contents for the current request; a short note for the files of earlier ones (unless keep_old)."""
+    current = request_start(history)
     out = []
     for i, m in enumerate(history):
         c = m.get("content")
         if m.get("role") != "user" or not isinstance(c, list):
             out.append(m)
             continue
-        parts = []
+        parts, budget = [], limit
         for p in c:
+            name = p.get("_name", "")
             if p.get("type") == "image_url" and str(p.get("image_url", {}).get("url", "")).startswith("upload:"):
-                url = _data_url(store, p["image_url"]["url"][7:]) if i == last_user else None
+                url = _data_url(store, p["image_url"]["url"][7:]) if i == current else None
                 parts.append({"type": "image_url", "image_url": {"url": url}} if url else
-                             {"type": "text", "text": f"[picture {p.get('_name', '')} was attached here earlier]"})
+                             {"type": "text", "text": f"[picture {name} was attached here earlier]"})
+            elif _text_ref(p) and (i == current or keep_old):
+                f = store.get(p["text"][len(TEXT_REF):])
+                try:
+                    body = Path(f["path"]).read_text(encoding="utf-8", errors="replace") if f else None
+                except OSError:
+                    body = None
+                if body is None:
+                    parts.append({"type": "text", "text": f"[attached text file {name} is no longer available]"})
+                    continue
+                cut = body[:min(MAX_INLINE_TEXT, max(0, budget))]
+                budget -= len(cut)
+                more = f"\n[... {len(body) - len(cut)} more characters not included]" if len(cut) < len(body) else ""
+                parts.append({"type": "text", "text": f"{OLD_INLINE}{name} =====\n{cut}{more}"})
+            elif _text_chars(p) and i != current and not keep_old:
+                name = name or p["text"][len(OLD_INLINE):].split(" =====", 1)[0]
+                parts.append({"type": "text", "text": f"[attached text file {name} was shown in an earlier turn]"})
             else:
                 parts.append({k: v for k, v in p.items() if not k.startswith("_")})
         out.append({**m, "content": parts})

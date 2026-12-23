@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token Orchestrator · solar system prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Geist:wght@200..500&family=Geist+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --serif: "Cormorant Garamond", "Times New Roman", serif;
+    --sans: "Geist", "Segoe UI", Arial, sans-serif;
+    --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+    --text: #f4f4f2; --muted: #a9a9a6; --faint: #6c6c69;
+    --rule: rgba(255, 255, 255, .09); --rule2: rgba(255, 255, 255, .2);
+    --glass: rgba(6, 6, 7, .55);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--text); font-family: var(--sans); overflow: hidden; }
+  #scene { position: fixed; inset: 0; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+
+  /* labels: thin serif names, mono status underneath */
+  .lbl { pointer-events: none; text-align: center; white-space: nowrap; }
+  .lbl b { display: block; font: 500 14px/1.1 var(--serif); letter-spacing: .32em; text-indent: .32em; color: var(--text); text-transform: uppercase; }
+  .lbl span { display: block; margin-top: 3px; font: 300 9.5px/1.4 var(--mono); letter-spacing: .08em; color: var(--muted); }
+  .lbl.busy span { color: var(--text); }
+  .lbl.busy span::before { content: ""; display: inline-block; width: 4px; height: 4px; margin-right: 6px; border-radius: 50%; background: #fff;
+                          box-shadow: 0 0 6px #fff; animation: blink .9s infinite alternate; vertical-align: 1px; }
+  .lbl.sun b { font-size: 18px; letter-spacing: .5em; text-indent: .5em; }
+  @keyframes blink { to { opacity: .15; } }
+
+  .panel { position: fixed; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+           border: 1px solid var(--rule); border-radius: 2px; }
+  #hud { top: 18px; left: 18px; padding: 14px 18px; display: flex; gap: 26px; align-items: center; }
+  .brand { font: 400 19px/1 var(--serif); letter-spacing: .04em; }
+  .brand i { color: var(--muted); }
+  .metric label { display: block; font: 300 9px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--faint); margin-bottom: 5px; }
+  .metric span { font: 300 14px/1 var(--mono); }
+
+  #actions { top: 18px; right: 18px; padding: 6px; display: flex; gap: 4px; }
+  button { font: 300 11.5px/1 var(--sans); letter-spacing: .04em; color: var(--muted); background: transparent; border: 1px solid transparent;
+           border-radius: 2px; padding: 9px 12px; cursor: pointer; transition: color .2s, border-color .2s, background .2s; }
+  button:hover { color: var(--text); border-color: var(--rule); }
+  button.cta { color: #000; background: #f4f4f2; }
+  button.cta:hover { background: #fff; }
+  button.cta:disabled { opacity: .35; cursor: default; }
+  button.on { color: var(--text); border-color: var(--rule2); }
+
+  #log { left: 18px; bottom: 18px; width: 340px; max-height: 38vh; padding: 14px 16px; overflow: hidden; display: flex; flex-direction: column; gap: 7px; }
+  #log h4 { margin: 0 0 4px; font: 300 9px/1 var(--mono); letter-spacing: .2em; color: var(--faint); text-transform: uppercase; }
+  .ev { font: 300 11px/1.5 var(--mono); color: var(--muted); display: flex; gap: 10px; animation: in .5s ease; }
+  .ev i { flex: none; width: 4px; height: 4px; margin-top: 7px; border-radius: 50%; background: #fff; opacity: var(--o, .5); }
+  .ev em { font-style: normal; color: var(--text); }
+  @keyframes in { from { opacity: 0; transform: translateY(4px); } }
+
+  #legend { right: 18px; bottom: 18px; padding: 14px 16px; display: grid; grid-template-columns: 18px auto; gap: 7px 10px; align-items: center;
+            font: 300 10.5px/1.3 var(--mono); color: var(--muted); }
+  #legend svg { display: block; margin: auto; }
+
+  #hint { position: fixed; right: 22px; top: 76px; font: 300 10.5px/1 var(--mono); color: var(--faint); letter-spacing: .08em; pointer-events: none; }
+  #tip { position: fixed; pointer-events: none; padding: 11px 13px; max-width: 260px; font: 300 11.5px/1.5 var(--sans); color: var(--muted); }
+  #tip b { display: block; color: var(--text); font: 500 14px/1.2 var(--serif); letter-spacing: .2em; text-transform: uppercase; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div id="labels"></div>
+
+<div id="hud" class="panel">
+  <div class="brand">Token <i>orchestrator</i></div>
+  <div class="metric"><label>Planner in</label><span id="mIn">0</span></div>
+  <div class="metric"><label>Planner out</label><span id="mOut">0</span></div>
+  <div class="metric"><label>Knowledge</label><span id="mBrain">0</span></div>
+  <div class="metric"><label>Files touched</label><span id="mFiles">0</span></div>
+</div>
+
+<div id="actions" class="panel">
+  <button id="btnRun" class="cta">Send a demo request</button>
+  <button id="btnOrbit" class="on" title="Planets move along their orbits">Orbits</button>
+  <button id="btnSpin" title="Slowly turn the camera around the system">Auto-rotate</button>
+  <button id="btnReset">Reset view</button>
+</div>
+
+<div id="log" class="panel"><h4>Stream</h4></div>
+
+<div id="legend" class="panel">
+  <svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#fff"/><circle cx="7" cy="7" r="6.5" fill="none" stroke="#fff" stroke-opacity=".3"/></svg><span>sun · the brain</span>
+  <svg width="14" height="14"><circle cx="7" cy="7" r="4" fill="none" stroke="#bbb"/></svg><span>planet · an agent</span>
+  <svg width="14" height="14"><circle cx="7" cy="7" r="1.6" fill="#bbb"/></svg><span>moon · a file written</span>
+  <svg width="14" height="14"><g fill="#888"><circle cx="3" cy="9" r=".9"/><circle cx="7" cy="6" r=".9"/><circle cx="11" cy="8" r=".9"/><circle cx="9" cy="11" r=".7"/></g></svg><span>belt · project files</span>
+  <svg width="14" height="14"><circle cx="11" cy="4" r="2" fill="#fff"/><path d="M10 5L2 12" stroke="#fff" stroke-opacity=".4"/></svg><span>comet · outside session</span>
+  <svg width="14" height="14"><path d="M1 11Q7 1 13 11" fill="none" stroke="#fff" stroke-opacity=".55"/></svg><span>arc · a message</span>
+</div>
+
+<div id="hint">drag to orbit · scroll to zoom · right-drag to pan · click a planet to follow it</div>
+<div id="tip" class="panel" hidden></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const $ = s => document.querySelector(s);
+const WHITE = new THREE.Color('#ffffff');
+
+/* ---------- renderer, camera, controls ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+$('#scene').appendChild(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer({ element: $('#labels') });
+labelRenderer.setSize(innerWidth, innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#000000');
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 3000);
+const HOME = new THREE.Vector3(0, 36, 84);
+camera.position.copy(HOME);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.minDistance = 8; controls.maxDistance = 220;
+controls.autoRotateSpeed = 0.35;
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.85, 0.6, 0.6);   // high threshold: only the sun and sparks bloom
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
+});
+
+/* ---------- texture helpers (all grayscale) ---------- */
+function canvasTex(w, h, draw, srgb = false) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const GLOW = canvasTex(128, 128, (g) => {
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.2, 'rgba(255,255,255,.45)'); r.addColorStop(.5, 'rgba(255,255,255,.08)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+});
+// coronal streamers: many thin rays fading outward
+function raysTex(seed, count) {
+  let s = seed; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  return canvasTex(1024, 1024, (g) => {
+    g.translate(512, 512); g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < count; i++) {
+      const a = rnd() * Math.PI * 2, len = 160 + Math.pow(rnd(), 2.2) * 330, w = .6 + rnd() * 3.5;
+      const grad = g.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
+      grad.addColorStop(0, `rgba(255,255,255,${.05 + rnd() * .1})`); grad.addColorStop(.35, `rgba(255,255,255,${.02 + rnd() * .05})`); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.strokeStyle = grad; g.lineWidth = w;
+      g.beginPath(); g.moveTo(0, 0);
+      const bend = (rnd() - .5) * .25;
+      g.quadraticCurveTo(Math.cos(a + bend) * len * .5, Math.sin(a + bend) * len * .5, Math.cos(a) * len, Math.sin(a) * len); g.stroke();
+    }
+    // hollow the middle so the rays start at the limb
+    g.globalCompositeOperation = 'destination-out';
+    const hole = g.createRadialGradient(0, 0, 0, 0, 0, 150); hole.addColorStop(0, 'rgba(0,0,0,1)'); hole.addColorStop(.7, 'rgba(0,0,0,.9)'); hole.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = hole; g.beginPath(); g.arc(0, 0, 150, 0, 7); g.fill();
+  });
+}
+const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+// surface texture: `base` is the reference brightness; the surface is painted in two tones, hex and alt
+function planetTex(style, seed, base, hex = '#ffffff', alt = hex) {
+  let s = seed; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const c1 = hexRGB(hex), c2 = hexRGB(alt);
+  const gray = (v, a = 1) => {
+    const k = v / base, m = rnd();
+    const [r, g, b] = c1.map((c, i) => Math.min(255, (c + (c2[i] - c) * m) * k) | 0);
+    return `rgba(${r},${g},${b},${a})`;
+  };
+  return canvasTex(1024, 512, (g, w, h) => {
+    g.fillStyle = gray(base); g.fillRect(0, 0, w, h);
+    if (style === 'bands') {
+      for (let y = 0; y < h;) { const bh = 3 + rnd() * 22; g.fillStyle = gray(base * (.7 + rnd() * .55), .6); g.fillRect(0, y, w, bh); y += bh; }
+      for (let i = 0; i < 60; i++) { g.fillStyle = gray(base * (.8 + rnd() * .5), .25); g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 10 + rnd() * 50, 2 + rnd() * 5, 0, 0, 7); g.fill(); }
+    } else if (style === 'craters') {
+      for (let i = 0; i < 260; i++) {
+        const x = rnd() * w, y = rnd() * h, r = Math.pow(rnd(), 3) * 28 + 1.5;
+        g.fillStyle = gray(base * .62, .55); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+        g.strokeStyle = gray(Math.min(255, base * 1.3), .35); g.lineWidth = Math.max(.6, r * .18); g.beginPath(); g.arc(x - r * .12, y - r * .12, r, 3.4, 5.6); g.stroke();
+      }
+      for (let i = 0; i < 9; i++) { g.fillStyle = gray(base * .7, .3); g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 40 + rnd() * 120, 25 + rnd() * 60, rnd() * 3, 0, 7); g.fill(); }
+    } else if (style === 'marble') {
+      for (let i = 0; i < 40; i++) {
+        g.strokeStyle = gray(base * (.75 + rnd() * .45), .35); g.lineWidth = 1 + rnd() * 6;
+        g.beginPath(); let x = rnd() * w, y = rnd() * h; g.moveTo(x, y);
+        for (let k = 0; k < 8; k++) { x += (rnd() - .3) * 120; y += (rnd() - .5) * 40; g.lineTo(x, y); }
+        g.stroke();
+      }
+    } else if (style === 'storm') {
+      for (let y = 0; y < h;) { const bh = 6 + rnd() * 30; g.fillStyle = gray(base * (.85 + rnd() * .3), .45); g.fillRect(0, y, w, bh); y += bh; }
+      for (let i = 0; i < 6; i++) { g.strokeStyle = gray(Math.min(255, base * 1.6), .35); g.lineWidth = 2; g.beginPath(); g.ellipse(rnd() * w, h * (.3 + rnd() * .4), 20 + rnd() * 30, 8 + rnd() * 10, 0, 0, 7); g.stroke(); }
+    }
+    for (let i = 0; i < 3000; i++) { g.fillStyle = gray(base * (.6 + rnd() * .8), .12); g.fillRect(rnd() * w, rnd() * h, 1.5, 1.5); }
+  }, true);
+}
+
+/* ---------- deep sky: stars, a faint galactic band, distant dust ---------- */
+function starLayer(n, rMin, rMax, size, band, opacity) {
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const tilt = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(.9, .3, .4)), v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const r = rMin + Math.random() * (rMax - rMin), th = Math.random() * Math.PI * 2;
+    // band: squash latitude toward a great circle, like a milky way
+    const y = band ? (Math.random() + Math.random() + Math.random() - 1.5) * .18 : Math.random() * 2 - 1;
+    const rr = Math.sqrt(Math.max(0, 1 - y * y));
+    v.set(Math.cos(th) * rr, y, Math.sin(th) * rr).multiplyScalar(r).applyMatrix4(tilt);
+    pos.set([v.x, v.y, v.z], i * 3);
+    const b = Math.pow(Math.random(), band ? 2.4 : 3.2); col.set([b, b, b], i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return new THREE.Points(geo, new THREE.PointsMaterial({ size, vertexColors: true, map: GLOW, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+}
+const sky = new THREE.Group(); scene.add(sky);
+sky.add(starLayer(5000, 700, 1100, 6, false, 1));      // field stars
+sky.add(starLayer(16000, 800, 1100, 4, true, .75));    // the galactic band
+sky.add(starLayer(250, 650, 900, 14, false, 1));       // a few bright ones
+
+/* ---------- lights: the sun is the only real light ---------- */
+scene.add(new THREE.AmbientLight('#ffffff', .05));
+const sunLight = new THREE.PointLight('#ffe2bf', 900, 0, 1.6);
+scene.add(sunLight);
+
+/* ---------- the sun: the brain ---------- */
+const SUN_R = 4.4;
+const sun = new THREE.Group(); scene.add(sun);
+const NOISE = /* glsl: Ashima 3D simplex noise (MIT) */ `
+vec3 mod289(vec3 x){return x-floor(x*(1./289.))*289.;} vec4 mod289(vec4 x){return x-floor(x*(1./289.))*289.;}
+vec4 permute(vec4 x){return mod289(((x*34.)+1.)*x);} vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-.85373472095314*r;}
+float snoise(vec3 v){const vec2 C=vec2(1./6.,1./3.);const vec4 D=vec4(0.,.5,1.,2.);vec3 i=floor(v+dot(v,C.yyy));vec3 x0=v-i+dot(i,C.xxx);
+vec3 g=step(x0.yzx,x0.xyz);vec3 l=1.-g;vec3 i1=min(g.xyz,l.zxy);vec3 i2=max(g.xyz,l.zxy);vec3 x1=x0-i1+C.xxx;vec3 x2=x0-i2+C.yyy;vec3 x3=x0-D.yyy;
+i=mod289(i);vec4 p=permute(permute(permute(i.z+vec4(0.,i1.z,i2.z,1.))+i.y+vec4(0.,i1.y,i2.y,1.))+i.x+vec4(0.,i1.x,i2.x,1.));
+float n_=.142857142857;vec3 ns=n_*D.wyz-D.xzx;vec4 j=p-49.*floor(p*ns.z*ns.z);vec4 x_=floor(j*ns.z);vec4 y_=floor(j-7.*x_);
+vec4 x=x_*ns.x+ns.yyyy;vec4 y=y_*ns.x+ns.yyyy;vec4 h=1.-abs(x)-abs(y);vec4 b0=vec4(x.xy,y.xy);vec4 b1=vec4(x.zw,y.zw);
+vec4 s0=floor(b0)*2.+1.;vec4 s1=floor(b1)*2.+1.;vec4 sh=-step(h,vec4(0.));vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy;vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+vec3 p0=vec3(a0.xy,h.x);vec3 p1=vec3(a0.zw,h.y);vec3 p2=vec3(a1.xy,h.z);vec3 p3=vec3(a1.zw,h.w);
+vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;
+vec4 m=max(.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.);m=m*m;
+return 42.*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));}`;
+const sunUniforms = { uTime: { value: 0 }, uPulse: { value: 0 } };
+const sunMat = new THREE.ShaderMaterial({
+  uniforms: sunUniforms,
+  vertexShader: `varying vec3 vPos; varying vec3 vN; varying vec3 vView;
+    void main(){ vPos = position; vN = normalize(normalMatrix * normal);
+      vec4 mv = modelViewMatrix * vec4(position,1.); vView = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: NOISE + `
+    uniform float uTime; uniform float uPulse; varying vec3 vPos; varying vec3 vN; varying vec3 vView;
+    void main(){
+      vec3 p = normalize(vPos);
+      // granulation: small convection cells, slowly boiling
+      float cells = snoise(p * 9. + vec3(0., uTime * .05, 0.)) * .5 + snoise(p * 22. - vec3(uTime * .08)) * .3 + snoise(p * 48. + uTime * .1) * .2;
+      // larger, slower supergranules and a few dark spots
+      float big = snoise(p * 2.6 + uTime * .015);
+      float spots = smoothstep(.74, .86, snoise(p * 3.4 + vec3(4.1, 0., uTime * .01)));
+      float I = .86 + cells * .11 + big * .04 - spots * .3;
+      // limb darkening: dimmer toward the edge, like a real star
+      float mu = clamp(dot(vN, vView), 0., 1.);
+      I *= .45 + .55 * pow(mu, .5);
+      // colour follows temperature: deep orange in the cool lanes, spots and limb, yellow-white in the hot cell tops
+      vec3 deep = vec3(.9, .2, .01), hot = vec3(1., .55, .1), white = vec3(1., .82, .45);
+      vec3 col = mix(deep, hot, smoothstep(.38, .9, I));
+      col = mix(col, white, smoothstep(.92, 1.04, I) * .5);
+      col *= I * (1.15 + uPulse * .55);
+      gl_FragColor = vec4(col, 1.);
+    }`,
+});
+const sunCore = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 96, 96), sunMat);
+sun.add(sunCore);
+
+// chromosphere: a thin bright rim just outside the limb
+const rim = new THREE.Mesh(new THREE.SphereGeometry(SUN_R * 1.035, 64, 64), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
+  vertexShader: `varying vec3 vN; varying vec3 vView; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vView = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+  fragmentShader: `varying vec3 vN; varying vec3 vView; void main(){ float f = 1. - abs(dot(vN, vView)); gl_FragColor = vec4(vec3(1., .5, .12), pow(f, 6.) * 1.4); }`,
+}));
+sun.add(rim);
+
+const spriteMat = (map, opacity, scale, color = '#fff') => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity }));
+  s.scale.setScalar(scale); return s;
+};
+const glowInner = spriteMat(GLOW, .75, SUN_R * 3.8, '#ffae4a'); sun.add(glowInner);
+const glowOuter = spriteMat(GLOW, .1, SUN_R * 11, '#ff7418'); sun.add(glowOuter);
+const rays1 = spriteMat(raysTex(11, 520), .75, SUN_R * 7.2, '#ffc46a'); sun.add(rays1);
+const rays2 = spriteMat(raysTex(29, 300), .5, SUN_R * 9.5, '#ff8c34'); sun.add(rays2);
+
+// knowledge: fine dust caught in the corona, one mote per line of knowledge
+const motes = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: .22, color: '#ffcf8a', map: GLOW, transparent: true, opacity: .75, depthWrite: false, blending: THREE.AdditiveBlending }));
+sun.add(motes);
+let knowledge = 0, moteData = [];
+function setKnowledge(k) {
+  knowledge = k; $('#mBrain').textContent = k;
+  const n = Math.min(400, k * 3);
+  while (moteData.length < n) {
+    const u = Math.random(), v = Math.random();
+    moteData.push({ th: u * Math.PI * 2, ph: Math.acos(2 * v - 1), r: SUN_R * (1.12 + Math.pow(Math.random(), 2) * .9), w: (.05 + Math.random() * .15) * (Math.random() < .5 ? -1 : 1) });
+  }
+  moteData.length = n;
+  motes.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+}
+setKnowledge(48);
+
+/* ---------- heat sparks: plasma thrown off the surface that arcs back down under gravity (a few escape) ---------- */
+const SPARK_N = 1800, SPARK_G = 9;   // escape speed at the surface ~ sqrt(2 G R) ~ 8.9
+const sPos = new Float32Array(SPARK_N * 3), sCol = new Float32Array(SPARK_N * 3), sSize = new Float32Array(SPARK_N);
+const sparkGeo = new THREE.BufferGeometry();
+sparkGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+sparkGeo.setAttribute('scol', new THREE.BufferAttribute(sCol, 3));
+sparkGeo.setAttribute('ssize', new THREE.BufferAttribute(sSize, 1));
+const sparkPts = new THREE.Points(sparkGeo, new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uPR: { value: renderer.getPixelRatio() } },
+  vertexShader: `attribute vec3 scol; attribute float ssize; uniform float uPR; varying vec3 vC;
+    void main(){ vC = scol; vec4 mv = modelViewMatrix * vec4(position, 1.); gl_PointSize = ssize * uPR * (900. / -mv.z); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `varying vec3 vC; void main(){ float d = length(gl_PointCoord - .5) * 2.; float a = smoothstep(1., 0., d); a *= a; gl_FragColor = vec4(vC * a, a); }`,
+}));
+sparkPts.frustumCulled = false; sun.add(sparkPts);
+const sparks = Array.from({ length: SPARK_N }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), age: 0, life: 0, size: 0, alive: false }));
+let sparkAt = 0;
+const _t = new THREE.Vector3(), _a = new THREE.Vector3();
+function randomUnit(out) { const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u); return out.set(r * Math.cos(th), u, r * Math.sin(th)); }
+function spark(n, up, side, life, size) {
+  const s = sparks[sparkAt]; sparkAt = (sparkAt + 1) % SPARK_N;
+  _t.crossVectors(n, randomUnit(_a)).normalize();               // a random direction along the surface
+  s.p.copy(n).multiplyScalar(SUN_R * 1.01);
+  s.v.copy(n).multiplyScalar(up).addScaledVector(_t, side);
+  s.age = 0; s.life = life; s.size = size; s.alive = true;
+}
+// steady fizz all over the surface: low hops that fall straight back
+function fizz(count) {
+  const n = new THREE.Vector3();
+  for (let i = 0; i < count; i++) spark(randomUnit(n), 1.2 + Math.random() * 3.4, Math.random() * 1.6, .9 + Math.random() * 1.6, .2 + Math.random() * .3);
+}
+// a flare: a fountain of sparks from one spot, most loop back, a few fly off into space
+function flare(count = 90, power = 1) {
+  const n0 = randomUnit(new THREE.Vector3()), n = new THREE.Vector3(), lean = randomUnit(new THREE.Vector3()).multiplyScalar(.35);
+  for (let i = 0; i < count; i++) {
+    n.copy(n0).add(lean).addScaledVector(randomUnit(_a), .18).normalize();
+    const escape = Math.random() < .08;
+    const up = (escape ? 9.5 + Math.random() * 5 : 3 + Math.random() * 4.5) * power;
+    spark(n, up, Math.random() * 2.2, escape ? 3 + Math.random() * 2 : 1.6 + Math.random() * 2.2, .3 + Math.random() * .45);
+  }
+}
+let fizzAcc = 0, nextFlare = 1;
+function updateSparks(dt) {
+  fizzAcc += dt * (70 + sunPulse * 400); const k = fizzAcc | 0; fizzAcc -= k; fizz(k);
+  if ((nextFlare -= dt) <= 0) { flare(50 + Math.random() * 90, .8 + Math.random() * .5); nextFlare = .7 + Math.random() * 2.2; }
+  for (let i = 0; i < SPARK_N; i++) {
+    const s = sparks[i];
+    if (s.alive) {
+      const r = s.p.length();
+      s.v.addScaledVector(s.p, -SPARK_G * SUN_R * SUN_R / (r * r * r) * dt);   // inverse-square pull back to the sun
+      s.p.addScaledVector(s.v, dt); s.age += dt;
+      if (s.age > s.life || (s.age > .15 && s.p.length() < SUN_R * .995)) s.alive = false;
+    }
+    if (!s.alive) { sSize[i] = 0; continue; }
+    // white-hot when thrown, cooling to orange, then a dull red as it fades
+    const k = s.age / s.life, fade = 1 - k * k;
+    let r, g, b;
+    if (k < .2) { const m = k / .2; r = 2.6 - .4 * m; g = 1.5 - .6 * m; b = .45 - .35 * m; }
+    else if (k < .7) { const m = (k - .2) / .5; r = 2.2 - 1.0 * m; g = .9 - .74 * m; b = .1 - .08 * m; }
+    else { const m = (k - .7) / .3; r = 1.2 - .8 * m; g = .18 - .15 * m; b = .02; }
+    sPos[i * 3] = s.p.x; sPos[i * 3 + 1] = s.p.y; sPos[i * 3 + 2] = s.p.z;
+    sCol[i * 3] = r * fade; sCol[i * 3 + 1] = g * fade; sCol[i * 3 + 2] = b * fade;
+    sSize[i] = s.size * (1 - k * .5);
+  }
+  sparkGeo.attributes.position.needsUpdate = sparkGeo.attributes.scol.needsUpdate = sparkGeo.attributes.ssize.needsUpdate = true;
+}
+
+/* ---------- labels ---------- */
+function makeLabel(name, sub, sun = false) {
+  const el = document.createElement('div'); el.className = 'lbl' + (sun ? ' sun' : '');
+  el.innerHTML = `<b>${name}</b><span>${sub}</span>`;
+  return { el, obj: new CSS2DObject(el), set(s, busy) { el.querySelector('span').textContent = s; el.classList.toggle('busy', !!busy); } };
+}
+const sunLabel = makeLabel('Brain', 'knowledge · 48 notes', true);
+sunLabel.obj.position.set(0, SUN_R * 1.75, 0); sun.add(sunLabel.obj);
+
+/* ---------- planets: each agent is a body with its own surface ---------- */
+const PLANETS = [
+  { id: 'orch',    name: 'Orchestrator', sub: 'token router', style: 'marble',  base: 200, color: '#c4b2ea', alt: '#7d6cb0', orbit: 10, size: 1.0,  speed: .22,  tilt: .05,  phase: 0.4,
+    about: 'Routes your request: sends it to the planner, hands PLAN.md to the coder, runs the check.' },
+  { id: 'planner', name: 'Claude',       sub: 'planner',      style: 'bands',   base: 185, color: '#e8a874', alt: '#a8562f', orbit: 16, size: 1.7,  speed: .15,  tilt: -.08, phase: 2.2, ring: true,
+    about: 'Reads your request and the brain, then writes PLAN.md. Tokens in / out are counted here.' },
+  { id: 'coder',   name: 'Inkling',      sub: 'local coder',  style: 'storm',   base: 150, color: '#6ad4cc', alt: '#2a6f96', orbit: 23, size: 1.5,  speed: .11,  tilt: .1,   phase: 4.1,
+    about: 'Writes the code from PLAN.md. Every file it writes becomes one of its moons.' },
+  { id: 'check',   name: 'Check',        sub: 'acceptance',   style: 'craters', base: 160, color: '#a3cc8c', alt: '#587f4e', orbit: 33, size: .75,  speed: .07,  tilt: -.04, phase: 5.6,
+    about: 'Runs the build and the acceptance checks after the coder is done.' },
+  { id: 'you',     name: 'You',          sub: 'operator',     style: 'craters', base: 120, color: '#86aef0', alt: '#33548f', orbit: 41, size: .95,  speed: .045, tilt: .16,  phase: 1.2,
+    about: 'Where requests start and where results come back.' },
+];
+const P = {}, pickables = [];
+const orbitMat = o => new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: o, depthWrite: false });
+
+for (const d of PLANETS) {
+  const pivot = new THREE.Group(); pivot.rotation.x = d.tilt; pivot.rotation.z = d.tilt * .6; scene.add(pivot);
+  const pts = []; for (let i = 0; i <= 256; i++) { const a = i / 256 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * d.orbit, 0, Math.sin(a) * d.orbit)); }
+  const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), orbitMat(.018));
+  pivot.add(ring);
+
+  const body = new THREE.Group(); pivot.add(body);
+  const mat = new THREE.MeshStandardMaterial({ map: planetTex(d.style, d.orbit * 37 + 3, d.base, d.color, d.alt), roughness: .95, metalness: 0, emissive: new THREE.Color(d.color), emissiveIntensity: 0 });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(d.size, 64, 64), mat);
+  mesh.rotation.z = .3; body.add(mesh);
+
+  // thin atmosphere: a faint rim of light on the sun-facing side
+  const atmo = new THREE.Mesh(new THREE.SphereGeometry(d.size * 1.06, 48, 48), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide, uniforms: { uAct: { value: 0 }, uCol: { value: new THREE.Color(d.color).lerp(WHITE, .35) } },
+    vertexShader: `varying vec3 vN; varying vec3 vView; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vView = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: `uniform float uAct; uniform vec3 uCol; varying vec3 vN; varying vec3 vView; void main(){ float f = 1. - abs(dot(vN, vView)); gl_FragColor = vec4(uCol, pow(f, 3.5) * (.12 + uAct * 1.2)); }`,
+  }));
+  body.add(atmo);
+
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(Math.max(1.8, d.size * 1.9), 12, 12), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  hit.userData.id = d.id; body.add(hit); pickables.push(hit);
+
+  let rings = null;
+  if (d.ring) {
+    // fine concentric ringlets, like a real ring system
+    rings = canvasTex(512, 4, (g, w) => {
+      for (let x = 0; x < w; x++) { const v = Math.random() < .12 ? 0 : (.55 + Math.random() * .45) / 255, rc = hexRGB(d.color); const a = (.25 + Math.random() * .6) * Math.sin(x / w * Math.PI); g.fillStyle = `rgba(${rc[0] * v * 255 | 0},${rc[1] * v * 255 | 0},${rc[2] * v * 255 | 0},${a})`; g.fillRect(x, 0, 1, 4); }
+    });
+    const rg = new THREE.RingGeometry(d.size * 1.4, d.size * 2.5, 128, 1);
+    const uv = rg.attributes.uv, pos = rg.attributes.position, v3 = new THREE.Vector3();
+    for (let i = 0; i < uv.count; i++) { v3.fromBufferAttribute(pos, i); uv.setXY(i, (v3.length() - d.size * 1.4) / (d.size * 1.1), .5); }
+    const r = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ map: rings, transparent: true, side: THREE.DoubleSide, roughness: 1, depthWrite: false }));
+    r.rotation.x = Math.PI / 2.3; body.add(r);
+  }
+
+  const label = makeLabel(d.name, d.sub); label.obj.position.set(0, d.size + 1.2, 0); body.add(label.obj);
+  P[d.id] = { ...d, pivot, body, mesh, atmo, ring, label, angle: d.phase, act: 0, moons: [] };
+}
+
+/* ---------- project files: a dust belt between the coder and the check ---------- */
+const BELT_N = 900, BELT_R = 28;
+const belt = { pos: new Float32Array(BELT_N * 3), col: new Float32Array(BELT_N * 3), data: [], flash: new Float32Array(BELT_N) };
+for (let i = 0; i < BELT_N; i++) {
+  belt.data.push({ a: Math.random() * Math.PI * 2, r: BELT_R + (Math.random() + Math.random() - 1) * 2.4, y: (Math.random() - .5) * .7, w: .012 + Math.random() * .015, b: .12 + Math.random() * .25 });
+}
+const beltGeo = new THREE.BufferGeometry();
+beltGeo.setAttribute('position', new THREE.BufferAttribute(belt.pos, 3));
+beltGeo.setAttribute('color', new THREE.BufferAttribute(belt.col, 3));
+scene.add(new THREE.Points(beltGeo, new THREE.PointsMaterial({ size: .28, vertexColors: true, map: GLOW, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+
+/* ---------- an outside session: a comet on a long, tilted ellipse ---------- */
+const comet = new THREE.Group(); scene.add(comet);
+comet.add(spriteMat(GLOW, 1, 1.4));
+const TAIL = 70, tailPos = new Float32Array(TAIL * 3), tailCol = new Float32Array(TAIL * 3);
+const tailGeo = new THREE.BufferGeometry();
+tailGeo.setAttribute('position', new THREE.BufferAttribute(tailPos, 3)); tailGeo.setAttribute('color', new THREE.BufferAttribute(tailCol, 3));
+scene.add(new THREE.Points(tailGeo, new THREE.PointsMaterial({ size: .42, vertexColors: true, map: GLOW, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+const cometLabel = makeLabel('Outside', 'claude code · cli session'); cometLabel.obj.position.set(0, 1.1, 0); comet.add(cometLabel.obj);
+const cometTrail = [];
+
+/* ---------- arcs: messages between bodies, re-drawn every frame ---------- */
+const LINKS = [['you', 'orch'], ['orch', 'planner'], ['orch', 'coder'], ['planner', 'coder'], ['planner', 'brain'], ['coder', 'brain'], ['coder', 'check'], ['orch', 'check']];
+const SEG = 64;
+const links = LINKS.map(([a, b]) => {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEG + 1) * 3), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array((SEG + 1) * 3), 3));
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+  scene.add(line);
+  return { a, b, line, heat: 0, curve: new THREE.QuadraticBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()) };
+});
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpP = new THREE.Vector3();
+function worldPos(id, out) { return id === 'brain' ? out.set(0, 0, 0) : P[id].body.getWorldPosition(out); }
+function updateLink(L) {
+  worldPos(L.a, L.curve.v0); worldPos(L.b, L.curve.v2);
+  const mid = tmpA.addVectors(L.curve.v0, L.curve.v2).multiplyScalar(.5), d = L.curve.v0.distanceTo(L.curve.v2);
+  const away = tmpB.copy(mid).setY(0); if (away.lengthSq() < 1e-4) away.set(1, 0, 0);
+  away.normalize().multiplyScalar(d * .12);
+  L.curve.v1.copy(mid).add(away); L.curve.v1.y += d * .22;
+  const pos = L.line.geometry.attributes.position, col = L.line.geometry.attributes.color;
+  const base = .02 + L.heat * .6;
+  for (let i = 0; i <= SEG; i++) {
+    const t = i / SEG; L.curve.getPoint(t, tmpP); pos.setXYZ(i, tmpP.x, tmpP.y, tmpP.z);
+    const fade = Math.sin(t * Math.PI) * .7 + .3;   // brighter in the middle of the arc, fading at its ends
+    const v = base * fade; col.setXYZ(i, v, v, v);
+  }
+  pos.needsUpdate = col.needsUpdate = true;
+}
+function linkFor(a, b) {
+  for (const L of links) { if (L.a === a && L.b === b) return [L, false]; if (L.a === b && L.b === a) return [L, true]; }
+  return [null, false];
+}
+
+/* ---------- packets: sparks of light that travel an arc ---------- */
+const packets = [];
+function send(a, b, dur = 1.5) {
+  return new Promise(done => {
+    const [L, rev] = linkFor(a, b); if (!L) return done();
+    const head = spriteMat(GLOW, 1, 1.5); scene.add(head);
+    const trail = [];
+    for (let i = 0; i < 10; i++) { const s = spriteMat(GLOW, .45 * (1 - i / 10), .9 * (1 - i * .07)); scene.add(s); trail.push(s); }
+    packets.push({ L, rev, t: 0, dur, head, trail, done });
+  });
+}
+
+/* ---------- moons: files the coder wrote ---------- */
+const moonTex = planetTex('craters', 999, 175);
+function addMoon(name) {
+  const c = P.coder, i = c.moons.length;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(.16 + Math.random() * .1, 24, 24), new THREE.MeshStandardMaterial({ map: moonTex, roughness: 1 }));
+  const orbit = new THREE.Group(); orbit.rotation.x = (Math.random() - .5) * 1.2; orbit.rotation.z = (Math.random() - .5) * 1.2;
+  orbit.add(m); c.body.add(orbit);
+  c.moons.push({ m, r: c.size + 1 + i * .42, a: Math.random() * 6, w: .7 + Math.random() * .6, name });
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(.45, 8, 8), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  hit.userData.file = name; m.add(hit); pickables.push(hit);
+}
+['server.py', 'app.js'].forEach(addMoon);
+
+/* ---------- click to follow, hover for details ---------- */
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let follow = null, flyT = 1;
+const flyFrom = new THREE.Vector3(), flyTargetFrom = new THREE.Vector3();
+function pick(e) {
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  return ray.intersectObjects([...pickables, sunCore], false)[0]?.object;
+}
+function flyTo(id) { follow = id; flyT = 0; flyFrom.copy(camera.position); flyTargetFrom.copy(controls.target); }
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e => downAt = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;   // that was a drag
+  const o = pick(e); if (!o) return;
+  const id = o === sunCore ? 'brain' : o.userData.id; if (id) flyTo(id);
+});
+const tip = $('#tip');
+renderer.domElement.addEventListener('pointermove', e => {
+  const o = pick(e); let html = null;
+  if (o === sunCore) html = `<b>Brain</b>The project's knowledge, burning at the centre. Every note is a mote of dust in its corona; the sun flares when it learns or is asked. ${knowledge} notes.`;
+  else if (o?.userData.id) { const p = P[o.userData.id]; html = `<b>${p.name}</b>${p.about}`; }
+  else if (o?.userData.file) html = `<b>${o.userData.file}</b>A file Inkling wrote, now in orbit around it.`;
+  renderer.domElement.style.cursor = html ? 'pointer' : '';
+  tip.hidden = !html;
+  if (html) { tip.innerHTML = html; tip.style.left = e.clientX + 16 + 'px'; tip.style.top = e.clientY + 16 + 'px'; }
+});
+
+/* ---------- buttons ---------- */
+let orbiting = true;
+$('#btnOrbit').onclick = e => { orbiting = !orbiting; e.target.classList.toggle('on', orbiting); };
+$('#btnSpin').onclick = e => { controls.autoRotate = !controls.autoRotate; e.target.classList.toggle('on', controls.autoRotate); };
+$('#btnReset').onclick = () => flyTo('__home');
+addEventListener('keydown', e => { if (e.key === 'Escape') flyTo('__home'); });
+
+/* ---------- stream log ---------- */
+function log(html, o = .5) {
+  const el = document.createElement('div'); el.className = 'ev'; el.style.setProperty('--o', o);
+  el.innerHTML = `<i></i><div>${html}</div>`;
+  const box = $('#log'); box.appendChild(el);
+  while (box.querySelectorAll('.ev').length > 9) box.querySelector('.ev').remove();
+}
+log('Orchestrator <em>online</em>. Planner and coder are idle.', .3);
+
+/* ---------- the demo request: the same flow the real app streams over /api/events ---------- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let tokensIn = 0, tokensOut = 0, filesTouched = 0, running = false, sunPulse = 0;
+function bump(id) { if (id === 'brain') { sunPulse = 1; flare(260, 1.25); flare(120, 1); } else P[id].act = 1; }
+function count(el, from, to, ms = 900) {
+  const t0 = performance.now();
+  const step = () => { const k = Math.min(1, (performance.now() - t0) / ms); $(el).textContent = Math.round(from + (to - from) * k).toLocaleString(); if (k < 1) requestAnimationFrame(step); };
+  step();
+}
+async function hop(a, b, dur) { await send(a, b, dur); bump(b); }
+function flashFiles(n) { for (let i = 0; i < n; i++) belt.flash[Math.random() * BELT_N | 0] = 1; }
+
+async function demo() {
+  if (running) return; running = true; $('#btnRun').disabled = true;
+  const L = id => P[id].label;
+  log('You: <em>"add a dark mode toggle to settings"</em>', 1);
+  L('you').set('sending', true);
+  await hop('you', 'orch'); L('you').set('operator');
+  L('orch').set('routing to planner', true);
+  await hop('orch', 'planner');
+  L('orch').set('waiting on plan', true); L('planner').set('reading the brain', true);
+  log('Planner asks the <em>brain</em> for context');
+  await hop('planner', 'brain', 1.2);
+  sunLabel.set('recalling 6 notes', true);
+  await sleep(600);
+  await hop('brain', 'planner', 1.2);
+  sunLabel.set(`knowledge · ${knowledge} notes`);
+  L('planner').set('writing PLAN.md', true);
+  const in0 = tokensIn; tokensIn += 8420; count('#mIn', in0, tokensIn);
+  await sleep(1300);
+  const o0 = tokensOut; tokensOut += 1260; count('#mOut', o0, tokensOut);
+  log('Planner wrote <em>PLAN.md</em> · 4 steps');
+  L('planner').set('planner');
+  await hop('planner', 'orch');
+  L('orch').set('handing off to coder', true);
+  await hop('orch', 'coder');
+  L('orch').set('token router'); L('coder').set('reading files', true);
+  log('Inkling reads <em>settings.js</em>, <em>style.css</em>, <em>index.html</em>');
+  for (let i = 0; i < 3; i++) { flashFiles(30); await sleep(420); }
+  L('coder').set('writing code', true);
+  for (const f of ['theme.js', 'settings.css']) { await sleep(700); addMoon(f); filesTouched++; $('#mFiles').textContent = filesTouched; log(`Wrote <em>${f}</em>`, .3); P.coder.act = 1; }
+  filesTouched += 3; $('#mFiles').textContent = filesTouched;
+  L('coder').set('saving what it learned', true);
+  await hop('coder', 'brain');
+  setKnowledge(knowledge + 5); sunLabel.set(`knowledge · ${knowledge} notes`);
+  log('Brain learned <em>5 new notes</em>. The sun flares.', .9);
+  L('coder').set('local coder');
+  await hop('coder', 'check');
+  L('check').set('running tests', true);
+  await sleep(1400);
+  L('check').set('12 / 12 passed');
+  log('Check: <em>12 / 12 passed</em>');
+  await hop('check', 'orch');
+  await hop('orch', 'you');
+  log('Done · <em>dark mode toggle</em> shipped', 1);
+  await sleep(2500); L('check').set('acceptance');
+  running = false; $('#btnRun').disabled = false;
+}
+$('#btnRun').onclick = demo;
+
+/* ---------- animation loop ---------- */
+const clock = new THREE.Clock();
+function ease(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+let cometA = 0;
+
+function tick() {
+  const dt = Math.min(.05, clock.getDelta()), t = clock.elapsedTime;
+
+  // sun: boiling surface, slowly turning corona, flare when the brain is used
+  sunPulse *= Math.exp(-dt * 1.3);
+  sunUniforms.uTime.value = t; sunUniforms.uPulse.value = sunPulse;
+  sunCore.rotation.y += dt * .02;
+  rays1.material.rotation += dt * .006; rays2.material.rotation -= dt * .004;
+  const breathe = 1 + Math.sin(t * .6) * .015;
+  rays1.scale.setScalar(SUN_R * 7.2 * breathe * (1 + sunPulse * .25));
+  rays2.scale.setScalar(SUN_R * 9.5 * (1 + sunPulse * .35));
+  rays1.material.opacity = .7 + sunPulse * .3; rays2.material.opacity = .45 + sunPulse * .4;
+  glowInner.material.opacity = .7 + sunPulse * .3; glowOuter.material.opacity = .08 + sunPulse * .12;
+  sunLight.intensity = 900 + sunPulse * 500;
+  const mp = motes.geometry.attributes.position;
+  for (let i = 0; i < moteData.length; i++) {
+    const m = moteData[i]; m.th += dt * m.w;
+    const r = m.r * (1 + sunPulse * .12);
+    mp.setXYZ(i, r * Math.sin(m.ph) * Math.cos(m.th), r * Math.cos(m.ph), r * Math.sin(m.ph) * Math.sin(m.th));
+  }
+  mp.needsUpdate = true;
+  updateSparks(dt);
+
+  // planets
+  for (const p of Object.values(P)) {
+    if (orbiting) p.angle += dt * p.speed;
+    p.body.position.set(Math.cos(p.angle) * p.orbit, 0, Math.sin(p.angle) * p.orbit);
+    p.mesh.rotation.y += dt * .25;
+    p.act *= Math.exp(-dt * 1.2);
+    const busy = p.label.el.classList.contains('busy');
+    p.atmo.material.uniforms.uAct.value = p.act + (busy ? .3 + Math.sin(t * 5) * .15 : 0);
+    p.mesh.material.emissiveIntensity = p.act * .08;
+    p.ring.material.opacity = .018 + p.act * .15 + (busy ? .05 : 0);
+    for (const m of p.moons) { m.a += dt * m.w; m.m.position.set(Math.cos(m.a) * m.r, 0, Math.sin(m.a) * m.r); }
+  }
+
+  // belt
+  for (let i = 0; i < BELT_N; i++) {
+    const d = belt.data[i]; if (orbiting) d.a += dt * d.w;
+    belt.pos[i * 3] = Math.cos(d.a) * d.r; belt.pos[i * 3 + 1] = d.y; belt.pos[i * 3 + 2] = Math.sin(d.a) * d.r;
+    belt.flash[i] *= Math.exp(-dt * 1.6);
+    const v = d.b + belt.flash[i] * (1 - d.b);
+    belt.col[i * 3] = belt.col[i * 3 + 1] = belt.col[i * 3 + 2] = v;
+  }
+  beltGeo.attributes.position.needsUpdate = beltGeo.attributes.color.needsUpdate = true;
+
+  // comet: faster near the sun, tail streams behind it
+  if (orbiting) cometA += dt * .1;
+  const e = .66, a = 50, r = a * (1 - e * e) / (1 + e * Math.cos(cometA));
+  comet.position.set(Math.cos(cometA) * r, Math.sin(cometA) * r * .32, Math.sin(cometA) * r * .9);
+  cometTrail.unshift(comet.position.clone()); if (cometTrail.length > TAIL) cometTrail.pop();
+  for (let i = 0; i < TAIL; i++) {
+    const p = cometTrail[Math.min(i, cometTrail.length - 1)] || comet.position, k = Math.pow(1 - i / TAIL, 1.6) * .8;
+    tailPos.set([p.x, p.y, p.z], i * 3); tailCol.set([k, k, k], i * 3);
+  }
+  tailGeo.attributes.position.needsUpdate = tailGeo.attributes.color.needsUpdate = true;
+
+  // arcs and packets
+  for (const L of links) { L.heat *= Math.exp(-dt * 1.1); updateLink(L); }
+  for (let i = packets.length - 1; i >= 0; i--) {
+    const k = packets[i]; k.t += dt / k.dur;
+    const u = Math.min(1, k.t), tt = k.rev ? 1 - ease(u) : ease(u);
+    k.L.heat = Math.max(k.L.heat, .8);
+    k.head.position.copy(k.L.curve.getPoint(tt));
+    k.trail.forEach((s, j) => { const back = Math.max(0, Math.min(1, k.rev ? tt + (j + 1) * .018 : tt - (j + 1) * .018)); s.position.copy(k.L.curve.getPoint(back)); });
+    if (k.t >= 1) { scene.remove(k.head, ...k.trail); packets.splice(i, 1); k.done(); }
+  }
+
+  sky.rotation.y += dt * .002;
+
+  // camera: fly to / follow a body, or back home
+  if (follow) {
+    const goal = follow === '__home' ? new THREE.Vector3() : worldPos(follow, new THREE.Vector3());
+    if (flyT < 1) {
+      flyT = Math.min(1, flyT + dt / 1.6);
+      let camGoal;
+      if (follow === '__home') camGoal = HOME;
+      else if (follow === 'brain') camGoal = new THREE.Vector3(0, SUN_R * 2.5, SUN_R * 7);
+      else {
+        // stand on the sunward side, a little off to one side, so the lit (coloured) face of the planet is toward the camera
+        const s = P[follow].size, dir = goal.clone().setY(0).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 2.3);
+        camGoal = goal.clone().add(dir.multiplyScalar(s * 5 + 4)); camGoal.y += s * 1.6 + 1;
+      }
+      const k = ease(flyT);
+      camera.position.lerpVectors(flyFrom, camGoal, k);
+      controls.target.lerpVectors(flyTargetFrom, goal, k);
+      if (flyT >= 1 && follow === '__home') follow = null;
+    } else {
+      // keep whatever angle the user has dragged to, while the body moves along its orbit
+      const delta = goal.clone().sub(controls.target);
+      controls.target.add(delta); camera.position.add(delta);
+    }
+  }
+
+  controls.update();
+  composer.render();
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+setTimeout(demo, 1800);   // run one request on load so the flow is visible
+</script>
+</body>
+</html>

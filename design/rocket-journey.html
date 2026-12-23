@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Message rocket + who is working · Token Orchestrator concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Geist:wght@200..500&family=Geist+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  :root { --rule: rgba(255,255,255,.12); --rule2: rgba(255,255,255,.26); --mono: 'Geist Mono', monospace; --serif: 'Cormorant Garamond', serif; --sans: Geist, system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #000; color: #e8e8e4; overflow: hidden; font-family: var(--sans); }
+  canvas { display: block; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .glass { border: 1px solid var(--rule); background: rgba(0,0,0,.62); backdrop-filter: blur(8px); }
+  .k { font: 300 9.5px var(--mono); letter-spacing: .22em; text-transform: uppercase; color: #777; }
+
+  /* concept card */
+  .about { position: fixed; left: 18px; top: 18px; width: 300px; z-index: 3; padding: 16px 18px 14px; }
+  .about h1 { font: 400 26px/1.1 var(--serif); margin: 6px 0 10px; }
+  .about p { font: 300 12px/1.55 var(--sans); color: #a8a8a4; margin: 0 0 9px; }
+  .about p b { color: #eee; font-weight: 400; }
+
+  /* controls */
+  .ctl { position: fixed; right: 18px; top: 18px; z-index: 3; display: flex; gap: 4px; padding: 5px; }
+  .ctl button { font: 300 11.5px/1 var(--sans); letter-spacing: .03em; color: #999; background: none; border: 1px solid transparent; padding: 8px 11px; cursor: pointer; }
+  .ctl button:hover { color: #fff; border-color: var(--rule); }
+  .ctl button.on { color: #fff; border-color: var(--rule2); }
+
+  /* idea 1: "now running" bar at the top */
+  .now { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 14px; padding: 9px 16px 9px 14px; min-width: 360px; }
+  .now .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c, #fff); box-shadow: 0 0 12px var(--c, #fff); animation: beat 1.1s ease-in-out infinite; flex: none; }
+  .now .who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .now .who b { font: 400 20px/1 var(--serif); letter-spacing: .04em; white-space: nowrap; }
+  .now .who span { font: 300 10.5px var(--mono); color: #8a8a86; white-space: nowrap; }
+  .now .st { margin-left: auto; font: 300 11.5px var(--mono); color: #ddd; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--rule); }
+  .now .t { font: 300 10px var(--mono); color: #777; margin-left: 10px; }
+  @keyframes beat { 50% { transform: scale(.6); opacity: .6; } }
+  @media (max-width: 1400px) { .now { left: auto; right: 18px; top: 74px; transform: none; min-width: 0; } }
+  .about .x { position: absolute; right: 8px; top: 6px; background: none; border: 0; color: #777; font: 300 16px var(--sans); cursor: pointer; padding: 4px 8px; }
+  .about .x:hover { color: #fff; }
+
+  /* idea 1: the pipeline strip */
+  .pipe { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 0; padding: 6px 8px; }
+  .pipe .s { display: flex; align-items: center; gap: 7px; padding: 6px 10px; font: 300 10.5px var(--mono); letter-spacing: .08em; color: #666; text-transform: uppercase; transition: color .3s, background .3s; white-space: nowrap; }
+  .pipe .s i { width: 6px; height: 6px; border-radius: 50%; border: 1px solid #555; flex: none; transition: all .3s; }
+  .pipe .s.done { color: #aaa; } .pipe .s.done i { background: #aaa; border-color: #aaa; }
+  .pipe .s.on { color: #fff; background: rgba(255,255,255,.07); }
+  .pipe .s.on i { background: var(--c); border-color: var(--c); box-shadow: 0 0 10px var(--c); }
+  .pipe .s em { font-style: normal; color: #666; margin-left: 2px; }
+  .pipe .ar { color: #444; font: 300 10px var(--mono); padding: 0 2px; }
+  .pipe .ar.fly { color: #fff; animation: fly .6s linear infinite; }
+  @keyframes fly { 50% { opacity: .25; } }
+
+  /* the message box */
+  .composer { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 3; display: flex; gap: 8px; width: min(680px, calc(100% - 40px)); padding: 6px 6px 6px 16px; }
+  .composer input { flex: 1; background: none; border: 0; outline: none; color: #eee; font: 300 14.5px var(--sans); }
+  .composer input::placeholder { color: #666; }
+  .composer button { background: #f4f4f2; color: #000; border: 0; padding: 0 16px; font: 400 12.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+  .composer button span { border: 1px solid rgba(0,0,0,.2); padding: 4px 6px; font-size: 12px; }
+
+  /* planet labels */
+  .pl { text-align: center; white-space: nowrap; transition: opacity .4s; opacity: .5; }
+  .pl b { display: block; font: 500 13px/1 var(--serif); letter-spacing: .3em; text-transform: uppercase; color: #f2f2ee; }
+  .pl span { display: block; margin-top: 4px; font: 300 9.5px var(--mono); color: #888; }
+  .pl.on { opacity: 1; }
+  /* idea 1: the card on the active planet's beacon */
+  .act { width: 210px; padding: 10px 12px 11px; border: 1px solid var(--c); background: rgba(0,0,0,.72); box-shadow: 0 0 24px -6px var(--c); opacity: 0; transition: opacity .4s; }
+  .act.on { opacity: 1; }
+  .act { margin-top: -70px; }   /* sit above the top of the beacon line, clear of the planet and the rocket */
+  .act .k { color: var(--c); display: flex; align-items: center; gap: 7px; }
+  .act .k::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); animation: beat 1.1s infinite; }
+  .act b { display: block; margin-top: 6px; font: 400 19px/1.05 var(--serif); letter-spacing: .03em; color: #fff; }
+  .act .m { display: block; margin-top: 2px; font: 300 10px var(--mono); color: #8a8a86; }
+  .act .st { margin-top: 8px; font: 300 11px/1.4 var(--mono); color: #eee; min-height: 15px; }
+  .act .eq { display: flex; gap: 2px; align-items: flex-end; height: 14px; margin-top: 7px; }
+  .act .eq i { flex: 1; background: var(--c); opacity: .75; animation: eq .9s ease-in-out infinite; }
+  .act .nums { margin-top: 6px; display: flex; justify-content: space-between; font: 300 9.5px var(--mono); color: #888; }
+  @keyframes eq { 0%, 100% { height: 20%; } 50% { height: 100%; } }
+  /* the rocket's cargo tag, and small event tags */
+  .rkt { font: 300 10.5px var(--mono); color: #fff; padding: 4px 8px; border: 1px solid var(--rule2); background: rgba(0,0,0,.66); white-space: nowrap; margin-top: -58px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .rkt i { font-style: normal; color: #999; margin-right: 6px; }
+  .ev { font: 300 10px var(--mono); color: #fff; white-space: nowrap; padding: 2px 6px; border: 1px solid var(--c); background: rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<div class="about glass">
+  <button class="x" title="Hide this note" onclick="this.parentNode.remove()">×</button>
+  <div class="k">Concept · two ideas</div>
+  <h1>Who is working, and where your message is</h1>
+  <p><b>1 · Who is working.</b> The working planet lights up: a halo, its orbit glows, and a beacon carries a card with the model, what it is doing and live counters. The other planets dim. The bar at the top and the strip at the bottom say the same in words.</p>
+  <p><b>2 · Your message is a rocket.</b> It lifts off from you, flies to each planet in turn, circles it while that agent works, picks up what it made (PLAN.md, the code) and flies home with the answer.</p>
+  <p style="margin:0;color:#777">Type your own message below and launch it.</p>
+</div>
+<div class="ctl glass">
+  <button data-k="follow" title="The camera chases the rocket">Follow rocket</button>
+  <button data-k="pause" title="Pause / resume">Pause</button>
+  <button data-k="speed" title="Play faster">1×</button>
+  <button data-k="replay" title="Launch the same message again">Replay</button>
+</div>
+<div class="now glass"><i class="dot"></i><div class="who"><b>—</b><span></span></div><div class="st"></div></div>
+<div class="pipe glass"></div>
+<form class="composer glass"><input id="msg" autocomplete="off" placeholder="Type a message for the planner…" value="Make the replay controls faster and add a 2× speed button"><button type="submit">Launch <span>→</span></button></form>
+<div id="labels"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ------------------------------------------------------------ the agents (sample names: in the app they come from settings) */
+const PL = {
+  you:   { name: 'You',          model: 'operator',                         color: '#86aef0', alt: '#33548f', orbit: 38, size: .95, speed: .05, phase: 1.9 },
+  orch:  { name: 'Orchestrator', model: 'Token Orchestrator · router',      color: '#c4b2ea', alt: '#7d6cb0', orbit: 10, size: 1.0, speed: .2,  phase: .4 },
+  plan:  { name: 'OpenCode',     model: 'planner · OpenCode Zen (free)',     color: '#e8a874', alt: '#a8562f', orbit: 16, size: 1.6, speed: .14, phase: 2.6, ring: true },
+  code:  { name: 'Zen Coder',    model: 'coder · nemotron-3.5-super (free)', color: '#6ad4cc', alt: '#2a6f96', orbit: 23, size: 1.4, speed: .1,  phase: 4.1 },
+  check: { name: 'Check',        model: 'build + acceptance check',          color: '#a3cc8c', alt: '#587f4e', orbit: 30, size: .75, speed: .07, phase: 5.4 },
+};
+/* ------------------------------------------------------------ the journey: fly to a planet, then circle it while it works */
+const JOURNEY = [
+  { work: 'you',   dur: 1.0, status: ['3… 2… 1…'], strip: 0 },
+  { fly: 'orch',   dur: 2.2, strip: 1 },
+  { work: 'orch',  dur: 2.0, status: ['loading the project briefing', 'routing to the planer'.replace('planer', 'planner')], brainAt: .3, strip: 1 },
+  { fly: 'plan',   dur: 2.6, strip: 2 },
+  { work: 'plan',  dur: 6.5, status: ['reading Brain.md + STATE.md', 'thinking…', 'reading services/viewer/build.py', 'writing PLAN.md'], brainAt: .1, tokens: 3800, files: [[.55, '◉ build.py'], [.82, '✎ PLAN.md']], cargo: 'PLAN.md', strip: 2 },
+  { fly: 'code',   dur: 2.6, strip: 3 },
+  { work: 'code',  dur: 7.0, status: ['reading PLAN.md', 'editing services/viewer/build.py', 'editing services/viewer/geo.py', 'running the acceptance check'], tokens: 9200, files: [[.25, '✎ build.py'], [.45, '✎ build.py'], [.62, '✎ geo.py']], cargo: '2 files changed', strip: 3 },
+  { fly: 'check',  dur: 2.2, strip: 4 },
+  { work: 'check', dur: 2.8, status: ['building viewer.html', 'exit 0  ✓ passed'], cargo: 'answer · build passed', strip: 4 },
+  { fly: 'you',    dur: 2.8, strip: 5 },
+  { work: 'you',   dur: 2.0, status: ['answer delivered'], strip: 5, end: true },
+];
+const STRIP = [['you', 'You'], ['orch', 'Orchestrator'], ['plan', 'Planner'], ['code', 'Coder'], ['check', 'Check'], ['you', 'Answer']];
+
+/* ------------------------------------------------------------ scene */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const labels = new CSS2DRenderer({ element: document.getElementById('labels') });
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, .1, 3000);
+const HOME = new THREE.Vector3(0, 38, 78);
+camera.position.copy(HOME);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .06; controls.minDistance = 1.5; controls.maxDistance = 200;
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .8, .55, .8);
+composer.addPass(bloom); composer.addPass(new OutputPass());
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+  bloom.resolution.set(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+function glowTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.15, 'rgba(255,255,255,.6)'); r.addColorStop(.4, 'rgba(255,255,255,.12)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+}
+const GLOW = glowTex();
+const glowSprite = (color, size, opacity) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending })); s.scale.setScalar(size); return s; };
+function bandTex(a, b, seed) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+  const A = new THREE.Color(a), B = new THREE.Color(b);
+  for (let y = 0; y < 128; y++) {
+    const t = .5 + .5 * Math.sin(y * .11 + seed) * Math.cos(y * .037 + seed * 2);
+    const col = A.clone().lerp(B, t); g.fillStyle = `#${col.getHexString()}`; g.fillRect(0, y, 256, 1);
+  }
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+}
+
+// stars
+{
+  const N = 3000, pos = new Float32Array(N * 3), v = new THREE.Vector3();
+  for (let i = 0; i < N; i++) { v.randomDirection().multiplyScalar(700 + Math.random() * 500); pos.set([v.x, v.y, v.z], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.3, sizeAttenuation: false, color: '#9a9a9a', transparent: true, opacity: .7 })));
+}
+// the sun (the brain)
+const sun = new THREE.Group(); scene.add(sun);
+sun.add(new THREE.Mesh(new THREE.SphereGeometry(3.2, 48, 48), new THREE.MeshBasicMaterial({ color: '#ffd27f' })));
+sun.add(glowSprite('#ff9d3c', 18, .9), glowSprite('#ff7a1a', 40, .28));
+scene.add(new THREE.PointLight('#fff1dc', 1200, 0, 1.6), new THREE.AmbientLight('#ffffff', .07));
+{ const el = document.createElement('div'); el.className = 'pl'; el.innerHTML = '<b>Brain</b><span>knowledge</span>'; const o = new CSS2DObject(el); o.position.set(0, 5.4, 0); sun.add(o); }
+
+// planets, each with what it needs to show that it is the one working
+const P = {};
+for (const [id, d] of Object.entries(PL)) {
+  const pivot = new THREE.Group(); scene.add(pivot);
+  const pts = []; for (let i = 0; i <= 160; i++) { const a = i / 160 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * d.orbit, 0, Math.sin(a) * d.orbit)); }
+  const orbitLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: d.color, transparent: true, opacity: .05 }));
+  pivot.add(orbitLine);
+  const body = new THREE.Group(); pivot.add(body);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(d.size, 48, 48), new THREE.MeshStandardMaterial({ map: bandTex(d.color, d.alt, d.orbit), roughness: .9, emissive: new THREE.Color(d.color), emissiveIntensity: 0 }));
+  body.add(mesh);
+  if (d.ring) { const r = new THREE.Mesh(new THREE.RingGeometry(d.size * 1.45, d.size * 2.3, 96), new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: .35, side: THREE.DoubleSide })); r.rotation.x = Math.PI / 2.3; body.add(r); }
+  // idea 1: halo, a ring that spins round it, a beacon line up to the card
+  const halo = glowSprite(d.color, d.size * 6, 0); body.add(halo);
+  const spin = new THREE.Mesh(new THREE.TorusGeometry(d.size * 1.9, .035, 8, 96, Math.PI * 1.4), new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: 0 }));
+  spin.rotation.x = Math.PI / 2; body.add(spin);
+  const BEACON = 5.5 + d.size;
+  const beacon = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, d.size + .3, 0), new THREE.Vector3(0, BEACON, 0)]), new THREE.LineBasicMaterial({ color: d.color, transparent: true, opacity: 0 }));
+  body.add(beacon);
+  const lab = document.createElement('div'); lab.className = 'pl'; lab.innerHTML = `<b>${d.name}</b><span>${d.model}</span>`;
+  const labO = new CSS2DObject(lab); labO.position.set(0, -d.size - 1.3, 0); body.add(labO);
+  const card = document.createElement('div'); card.className = 'act'; card.style.setProperty('--c', d.color);
+  card.innerHTML = `<div class="k">Now running</div><b>${d.name}</b><span class="m">${d.model}</span><div class="st"></div><div class="eq">${'<i></i>'.repeat(14)}</div><div class="nums"><span class="tok"></span><span class="tm"></span></div>`;
+  [...card.querySelectorAll('.eq i')].forEach((i, k) => { i.style.animationDelay = (-(k * 137) % 900) + 'ms'; });
+  const cardO = new CSS2DObject(card); cardO.position.set(0, BEACON + 2.4, 0); body.add(cardO);
+  P[id] = { id, ...d, pivot, body, mesh, orbitLine, halo, spin, beacon, lab, card, angle: d.phase, act: 0 };
+}
+const planetPos = (id, out = new THREE.Vector3()) => P[id].body.getWorldPosition(out);
+
+/* ------------------------------------------------------------ idea 2: the rocket, an SLS Block 1 stack
+   Built in metres from the real proportions (orange core stage, two white five-segment boosters, the tapered stage
+   adapter, the white Orion stack under its abort-system fairing and tower, four RS-25 bells), then scaled down. */
+const rocket = new THREE.Group(); scene.add(rocket);
+const ROCKET_LEN = 2.8, M = ROCKET_LEN / 103;            // the stack spans about -5.5 m (engine bells) to 97.5 m (tower tip)
+const TAIL = 52 * M;                                     // from the middle of the stack to the bottom of the bells
+const plumeU = { uThrust: { value: 0 }, uTime: { value: 0 } };   // exhaust plumes: full while flying, a low idle burn while circling
+{
+  const sls = new THREE.Group(); sls.rotation.x = Math.PI / 2; sls.scale.setScalar(M); rocket.add(sls);   // +y (nose) -> +z
+  const stack = new THREE.Group(); stack.position.y = -46; sls.add(stack);
+  const canvasTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const roll = (g, x, y, s) => { g.fillStyle = '#111'; g.fillRect(x, y, s, s); g.fillRect(x + s, y + s, s, s); g.fillStyle = '#f2f2ee'; g.fillRect(x + s, y, s, s); g.fillRect(x, y + s, s, s); };   // black-and-white roll marks
+  // core stage: sprayed-on orange foam, darker where it weathers, light weld rings, the intertank band
+  const coreTex = canvasTex(1024, 2048, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#d0762f'); grd.addColorStop(.5, '#c4652a'); grd.addColorStop(1, '#b85a25');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) { g.fillStyle = Math.random() < .5 ? `rgba(90,30,5,${rnd(.03, .09)})` : `rgba(255,190,120,${rnd(.02, .07)})`; g.fillRect(rnd(0, w), rnd(0, h), rnd(1, 4), rnd(40, 400)); }
+    g.fillStyle = 'rgba(120,45,12,.35)'; g.fillRect(0, h * .17, w, h * .09);                       // intertank, a little darker and ribbed
+    for (let x = 0; x < w; x += 9) { g.fillStyle = 'rgba(70,25,5,.18)'; g.fillRect(x, h * .17, 2, h * .09); }
+    for (const f of [.012, .1, .17, .26, .45, .62, .8, .93]) { g.fillStyle = 'rgba(255,205,140,.45)'; g.fillRect(0, h * f, w, 5); }   // weld rings
+    for (const [u, f] of [[.25, .05], [.25, .3], [.25, .55], [.75, .14], [.75, .4], [.25, .88], [.75, .72]]) roll(g, w * u, h * f, 14);
+    for (const f of [.33, .36, .39]) { g.fillStyle = '#e9e5dc'; g.beginPath(); g.arc(w * .25 + 30, h * f, 7, 0, Math.PI * 2); g.fill(); }
+  });
+  const ringTex = (base, lines) => canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 200; i++) { g.fillStyle = `rgba(90,30,5,${rnd(.02, .07)})`; g.fillRect(rnd(0, w), rnd(0, h), rnd(1, 3), rnd(30, 200)); }
+    for (const f of lines) { g.fillStyle = 'rgba(255,205,140,.5)'; g.fillRect(0, h * f, w, 5); }
+  });
+  // the boosters: white, grey joints between the five segments, roll marks
+  const srbTex = canvasTex(512, 2048, (g, w, h) => {
+    g.fillStyle = '#d9d7d1'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(120,115,105,${rnd(.02, .06)})`; g.fillRect(rnd(0, w), rnd(0, h), rnd(1, 3), rnd(30, 300)); }
+    for (const f of [.04, .21, .39, .57, .75, .93]) { g.fillStyle = 'rgba(80,78,72,.55)'; g.fillRect(0, h * f, w, 6); g.fillStyle = 'rgba(160,156,148,.4)'; g.fillRect(0, h * f + 6, w, 10); }
+    for (const [u, f] of [[.25, .08], [.25, .3], [.75, .16], [.75, .48], [.25, .66], [.75, .82]]) roll(g, w * u, h * f, 12);
+    g.fillStyle = '#151515'; for (let i = 0; i < 3; i++) g.fillRect(w * .25 + 4, h * (.44 + i * .03), 10, 30);
+  });
+  const whiteTex = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#d6d5d0'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(110,110,105,${rnd(.02, .05)})`; g.fillRect(rnd(0, w), rnd(0, h), rnd(1, 3), rnd(20, 120)); }
+    for (const f of [.1, .5]) { g.fillStyle = 'rgba(90,90,85,.35)'; g.fillRect(0, h * f, w, 3); }
+    roll(g, w * .25, h * .3, 12); roll(g, w * .75, h * .65, 12); g.fillStyle = '#151515'; g.fillRect(w * .25 + 40, h * .7, 22, 22);
+  });
+  // a faint glow of its own (emissive = its own colours) so the shadow side still reads against black space
+  const mat = (o) => new THREE.MeshStandardMaterial({ roughness: .75, metalness: .05, ...o, emissive: o.color || '#ffffff', emissiveMap: o.map || null, emissiveIntensity: .22 });
+  const orange = mat({ map: coreTex, roughness: .85 }), white = mat({ map: whiteTex, roughness: .55 }), srbM = mat({ map: srbTex, roughness: .6 });
+  const metal = mat({ color: '#4c4b48', roughness: .35, metalness: .85, side: THREE.DoubleSide }), grey = mat({ color: '#9c9a94', roughness: .6, metalness: .3 });
+  const add = (geo, m, x, y, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); stack.add(o); return o; };
+  const lathe = (fn, n = 24, seg = 40) => new THREE.LatheGeometry(Array.from({ length: n + 1 }, (_, i) => fn(i / n)), seg);
+  // core stage (8.4 m wide, 65 m tall), its engine section and four RS-25 bells
+  add(new THREE.CylinderGeometry(4.2, 4.2, 65, 64, 1, true), orange, 0, 32.5);
+  add(new THREE.CylinderGeometry(4.2, 3.7, 1.6, 64), grey, 0, -.8);
+  for (const [x, z] of [[-1.7, -1.7], [1.7, -1.7], [-1.7, 1.7], [1.7, 1.7]]) {
+    add(new THREE.CylinderGeometry(.5, .55, 1.1, 16), metal, x, -2.1, z);
+    add(lathe(t => new THREE.Vector2(.42 + .85 * Math.sqrt(t), -t * 3.6)), metal, x, -2.5, z);
+  }
+  // the liquid-oxygen feed line down one side, between the boosters
+  add(new THREE.CylinderGeometry(.28, .28, 44, 12), mat({ map: ringTex('#c8692c', [.2, .5, .8]) }), 0, 27, 4.45);
+  add(new THREE.SphereGeometry(.4, 12, 12), grey, 0, 49.2, 4.45);
+  // launch vehicle stage adapter (orange taper), then the white Orion stage adapter and service module fairings
+  add(new THREE.CylinderGeometry(2.75, 4.2, 8.5, 64, 1, true), mat({ map: ringTex('#cf7330', [.05, .35, .7, .95]), roughness: .85 }), 0, 69.25);
+  add(new THREE.CylinderGeometry(2.75, 2.75, 6.5, 64, 1, true), white, 0, 76.75);
+  // Orion under its launch-abort fairing (bullet-shaped), and the abort tower on top
+  add(lathe(t => new THREE.Vector2(2.75 * (1 - Math.pow(t, 1.7) * .82), t * 10)), white, 0, 80);
+  add(new THREE.CylinderGeometry(.42, .5, 5, 20), mat({ color: '#d4d3ce', roughness: .5 }), 0, 92.5);
+  add(new THREE.CylinderGeometry(.62, .62, 1.1, 20), grey, 0, 93.2);
+  add(new THREE.ConeGeometry(.42, 2.6, 20), mat({ color: '#d4d3ce', roughness: .5 }), 0, 96.3);
+  // two five-segment solid rocket boosters: flared aft skirt, white body, pointed nose, nozzle
+  for (const x of [-6.35, 6.35]) {
+    add(new THREE.CylinderGeometry(1.85, 2.45, 4.5, 40), mat({ color: '#d2d0ca', roughness: .6 }), x, .75);
+    add(new THREE.CylinderGeometry(1.85, 1.85, 45.5, 40, 1, true), srbM, x, 25.75);
+    add(lathe(t => new THREE.Vector2(1.85 * Math.pow(1 - t, .75) + .02, t * 5.6)), mat({ color: '#d9d7d1', roughness: .55 }), x, 48.5);
+    add(lathe(t => new THREE.Vector2(.85 + .8 * Math.sqrt(t), -t * 3)), metal, x, -1.5);
+    for (const y of [5, 46]) add(new THREE.BoxGeometry(Math.abs(x) - 5.3, .5, .9), grey, Math.sign(x) * 5.05, y);   // attach struts
+  }
+  // exhaust plumes: white-hot at the nozzle, cooling to orange, flickering (the boosters burn brightest, as at launch)
+  const plumeMat = (hot) => new THREE.ShaderMaterial({
+    uniforms: plumeU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform float uThrust, uTime; varying vec2 vUv;
+      void main(){ float t = 1. - vUv.y; float th = uThrust;
+        float len = .25 + .75 * th;                                   // short when idling, the full length in flight
+        float a = pow(max(0., 1. - t / len), 1.5) * (.25 + .75 * th) * (.85 + .15 * sin(uTime * 47. + t * 31.)) * ${hot.toFixed(2)};
+        vec3 c = mix(vec3(1.7, 1.5, 1.15), vec3(1.4, .6, .16), smoothstep(0., .55, t / len));
+        gl_FragColor = vec4(c * a, a); }`,
+  });
+  const plume = (x, y, r0, r1, len, hot) => add(new THREE.CylinderGeometry(r0, r1, len, 32, 1, true), plumeMat(hot), x, y - len / 2);
+  plume(0, -5.6, 2.6, 6.5, 40, .8);
+  for (const x of [-6.35, 6.35]) plume(x, -4.8, 1.55, 4.8, 36, 1);
+}
+// three exhaust plumes: the core's four engines and one under each booster
+const flames = [[0, .42], [-6.35, .34], [6.35, .34]].map(([x, s]) => {
+  const f = glowSprite('#ffc070', s, .9); f.position.set(x * M, 0, -TAIL - .05); f.userData.s = s; rocket.add(f); return f;
+});
+const tagEl = document.createElement('div'); tagEl.className = 'rkt';
+const tag = new CSS2DObject(tagEl); scene.add(tag);
+// exhaust
+const EX = 700, exPos = new Float32Array(EX * 3), exCol = new Float32Array(EX * 3), ex = Array.from({ length: EX }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, age: 1 }));
+const exGeo = new THREE.BufferGeometry(); exGeo.setAttribute('position', new THREE.BufferAttribute(exPos, 3)); exGeo.setAttribute('color', new THREE.BufferAttribute(exCol, 3));
+const exPts = new THREE.Points(exGeo, new THREE.PointsMaterial({ size: .28, map: GLOW, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+exPts.frustumCulled = false; scene.add(exPts);
+let exAt = 0;
+function puff(n, thrust) {
+  const back = new THREE.Vector3(0, 0, -1).applyQuaternion(rocket.quaternion);
+  const tail = rocket.position.clone().addScaledVector(back, TAIL + .1);
+  for (let i = 0; i < n; i++) {
+    const e = ex[exAt]; exAt = (exAt + 1) % EX;
+    e.p.copy(tail).addScaledVector(back, .9).add(new THREE.Vector3().randomDirection().multiplyScalar(.12)); e.v.copy(back).multiplyScalar(2 + Math.random() * 3 * thrust).add(new THREE.Vector3().randomDirection().multiplyScalar(.25));
+    e.age = 0; e.life = .5 + Math.random() * .7;
+  }
+}
+
+/* ------------------------------------------------------------ small effects: a beam to the brain, file tags */
+const fx = [];
+function beamToSun(id) {
+  const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: P[id].color, transparent: true, opacity: .8, blending: THREE.AdditiveBlending }));
+  scene.add(l); fx.push({ kind: 'beam', l, id, t: 0, life: 1.8 });
+}
+function fileTag(id, text) {
+  const el = document.createElement('div'); el.className = 'ev'; el.style.setProperty('--c', P[id].color); el.textContent = text;
+  const o = new CSS2DObject(el); scene.add(o);
+  fx.push({ kind: 'tag', o, id, t: 0, life: 2.2, off: new THREE.Vector3((Math.random() - .5) * 3, P[id].size + .8, (Math.random() - .5) * 3) });
+  const s = glowSprite(P[id].color, 2.4, 1); scene.add(s); fx.push({ kind: 'pop', s, id, t: 0, life: .7 });
+}
+
+/* ------------------------------------------------------------ the HUD: now running bar + pipeline strip */
+const nowEl = document.querySelector('.now'), pipeEl = document.querySelector('.pipe');
+pipeEl.innerHTML = STRIP.map(([id, name], i) => `${i ? '<span class="ar">→</span>' : ''}<div class="s" data-i="${i}" style="--c:${P[id].color}"><i></i>${name}<em></em></div>`).join('');
+const stripEls = [...pipeEl.querySelectorAll('.s')], arrows = [...pipeEl.querySelectorAll('.ar')];
+const stripTime = STRIP.map(() => 0);
+
+/* ------------------------------------------------------------ playing the journey */
+let message = '', step = -1, stepT = 0, paused = false, speed = 1, follow = false, done = false;
+const fl = { from: new THREE.Vector3(), mid: new THREE.Vector3(), to: new THREE.Vector3() };
+let orbitA = 0, orbitAt = 'you', cargo = '';
+function launch() {
+  message = document.getElementById('msg').value.trim() || 'Hello, planets';
+  step = -1; done = false; cargo = ''; stripTime.fill(0);
+  orbitAt = 'you'; orbitA = 0;
+  next();
+}
+function next() {
+  step++;
+  if (step >= JOURNEY.length) { done = true; return; }
+  stepT = 0;
+  const s = JOURNEY[step];
+  if (s.fly) {   // fixed start, the end follows the moving planet: entering its orbit on the near side
+    fl.from.copy(rocket.position);
+  }
+  if (s.work) { s._fired = new Set(); }
+}
+function setTag() {
+  const s = JOURNEY[step];
+  const what = cargo ? `<i>carrying</i>${cargo}` : `<i>✉</i>${message.length > 46 ? message.slice(0, 44) + '…' : message}`;
+  tagEl.innerHTML = what;
+}
+function orbitRadius(id) { return P[id].size * 2.4 + .7; }
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), prev = new THREE.Vector3();
+const bez = (a, b, c, t, out) => out.set(0, 0, 0).addScaledVector(a, (1 - t) * (1 - t)).addScaledVector(b, 2 * (1 - t) * t).addScaledVector(c, t * t);
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+function playStep(dt) {
+  const s = JOURNEY[step]; if (!s) return;
+  stepT += dt;
+  const k = Math.min(1, stepT / s.dur);
+  stripTime[s.strip] += dt;
+  prev.copy(rocket.position);
+  if (s.fly) {
+    const T = planetPos(s.fly, _a), R = orbitRadius(s.fly);
+    const dir = _b.copy(fl.from).sub(T).setY(0).normalize();
+    fl.to.copy(T).addScaledVector(dir, R);
+    const d = fl.from.distanceTo(fl.to);
+    fl.mid.addVectors(fl.from, fl.to).multiplyScalar(.5); fl.mid.y += d * .28 + 2;
+    bez(fl.from, fl.mid, fl.to, ease(k), rocket.position);
+    puff(Math.ceil(5 * speed), 1.3);
+    if (k >= 1) { orbitAt = s.fly; orbitA = Math.atan2(dir.z, dir.x); next(); }
+  } else {
+    // circle the planet while it works
+    orbitA += dt * (1.1 + 2.2 / orbitRadius(s.work));
+    const T = planetPos(s.work, _a), R = orbitRadius(s.work);
+    rocket.position.set(T.x + Math.cos(orbitA) * R, T.y + Math.sin(orbitA * 2) * .25 + .4, T.z + Math.sin(orbitA) * R);
+    if (Math.random() < .5) puff(1, .4);
+    if (s.brainAt != null && !s._fired.has('brain') && k >= s.brainAt) { s._fired.add('brain'); beamToSun(s.work); }
+    for (const [at, text] of s.files || []) if (!s._fired.has(text + at) && k >= at) { s._fired.add(text + at); fileTag(s.work, text); }
+    if (k >= 1) { if (s.cargo) cargo = s.cargo; if (!s.end) next(); else { done = true; } }
+  }
+  // point the nose where it is going
+  _c.copy(rocket.position).sub(prev);
+  if (_c.lengthSq() > 1e-8) { const look = _b.copy(rocket.position).add(_c); rocket.lookAt(look); }
+  setTag();
+}
+
+function updateHud(t) {
+  const s = JOURNEY[Math.min(step, JOURNEY.length - 1)];
+  if (!s) return;
+  const id = s.work || s.fly;
+  const p = P[id];
+  const k = Math.min(1, stepT / s.dur);
+  let status, who, model;
+  if (s.fly) { who = `→ ${p.name}`; model = 'your message is in transit'; status = `arriving in ${Math.max(0, s.dur - stepT).toFixed(1)} s`; }
+  else {
+    const lines = s.status; status = lines[Math.min(lines.length - 1, Math.floor(k * lines.length))];
+    who = p.name; model = p.model;
+    if (done) status = 'done · answer delivered';
+  }
+  nowEl.style.setProperty('--c', p.color);
+  nowEl.querySelector('.who b').textContent = who;
+  nowEl.querySelector('.who span').textContent = model;
+  nowEl.querySelector('.st').innerHTML = `${status}<span class="t">${(stripTime.reduce((a, b) => a + b, 0)).toFixed(1)} s</span>`;
+  stripEls.forEach((el, i) => {
+    el.classList.toggle('on', i === s.strip && !done);
+    el.classList.toggle('done', i < s.strip || done);
+    el.querySelector('em').textContent = stripTime[i] > .05 ? stripTime[i].toFixed(1) + 's' : '';
+  });
+  arrows.forEach((a, i) => a.classList.toggle('fly', !!s.fly && i + 1 === s.strip && !done));
+  // the working planet's card
+  for (const q of Object.values(P)) {
+    const working = !done && s.work === q.id && q.id !== 'you' || (done && q.id === 'you');
+    q.card.classList.toggle('on', working);
+    if (working) {
+      q.card.querySelector('.st').textContent = status;
+      q.card.querySelector('.tok').textContent = s.tokens ? `${Math.round(s.tokens * k).toLocaleString()} tokens` : (q.id === 'check' ? 'exit code' : '');
+      q.card.querySelector('.tm').textContent = `${stepT.toFixed(1)} s`;
+    }
+  }
+}
+
+/* ------------------------------------------------------------ input */
+document.querySelector('.composer').addEventListener('submit', e => { e.preventDefault(); launch(); });
+for (const b of document.querySelectorAll('.ctl button')) b.onclick = () => {
+  const k = b.dataset.k;
+  if (k === 'follow') { follow = !follow; b.classList.toggle('on', follow); if (!follow) { flyHome = 0; } }
+  else if (k === 'pause') { paused = !paused; b.classList.toggle('on', paused); b.textContent = paused ? 'Resume' : 'Pause'; }
+  else if (k === 'speed') { speed = speed === 1 ? 2 : speed === 2 ? .5 : 1; b.textContent = speed + '×'; }
+  else launch();
+};
+let flyHome = 1;
+
+/* ------------------------------------------------------------ frame */
+const clock = new THREE.Clock();
+const camGoal = new THREE.Vector3(), tgtGoal = new THREE.Vector3();
+function tick() {
+  requestAnimationFrame(tick);
+  const real = Math.min(.05, clock.getDelta()), dt = paused ? 0 : real * speed, t = clock.elapsedTime;
+  for (const p of Object.values(P)) {
+    p.angle += dt * p.speed;
+    p.body.position.set(Math.cos(p.angle) * p.orbit, 0, Math.sin(p.angle) * p.orbit);
+    p.mesh.rotation.y += dt * .3;
+  }
+  if (step < 0) { rocket.position.copy(planetPos('you')).add(new THREE.Vector3(orbitRadius('you'), .4, 0)); setTag(); }
+  else if (!done) playStep(dt);
+  else {   // landed: keep circling home
+    orbitA += dt * 1.2; const T = planetPos('you', _a), R = orbitRadius('you');
+    prev.copy(rocket.position); rocket.position.set(T.x + Math.cos(orbitA) * R, T.y + .4, T.z + Math.sin(orbitA) * R);
+    _c.copy(rocket.position).sub(prev); if (_c.lengthSq() > 1e-8) rocket.lookAt(_b.copy(rocket.position).add(_c));
+  }
+  tag.position.copy(rocket.position);
+  // who is active: the planet being worked on, or the one the rocket is flying to
+  const s = JOURNEY[Math.max(0, Math.min(step, JOURNEY.length - 1))];
+  const activeId = done ? 'you' : step < 0 ? null : (s.work || s.fly);
+  for (const p of Object.values(P)) {
+    const want = p.id === activeId ? (s.work ? 1 : .45) : 0;
+    p.act += (want - p.act) * Math.min(1, real * 3);
+    p.halo.material.opacity = p.act * (.55 + Math.sin(t * 4) * .15);
+    p.halo.scale.setScalar(p.size * (5 + Math.sin(t * 2.5) * .5));
+    p.spin.material.opacity = p.act * .9; p.spin.rotation.z += real * 1.6;
+    p.beacon.material.opacity = p.act > .6 ? p.act * .7 : 0;
+    p.orbitLine.material.opacity = .05 + p.act * .4;
+    p.mesh.material.emissiveIntensity = p.act * .25;
+    p.lab.classList.toggle('on', p.act > .3 || !activeId);
+  }
+  // flame and exhaust
+  const flying = s && s.fly && !done && step >= 0;
+  plumeU.uThrust.value += ((flying ? 1 : 0) - plumeU.uThrust.value) * Math.min(1, real * 4); plumeU.uTime.value = t;
+  for (const f of flames) { f.material.opacity = flying ? .95 : .3; f.scale.setScalar(f.userData.s * (flying ? 1 : .45) * (1 + Math.random() * .25)); }
+  for (let i = 0; i < EX; i++) {
+    const e = ex[i]; e.age += dt;
+    const q = e.age / e.life;
+    if (q >= 1) { exCol[i * 3] = exCol[i * 3 + 1] = exCol[i * 3 + 2] = 0; continue; }
+    e.p.addScaledVector(e.v, dt); e.v.multiplyScalar(Math.exp(-dt * 2.5));
+    exPos.set([e.p.x, e.p.y, e.p.z], i * 3);
+    const f = 1 - q; exCol.set([1.4 * f, (.75 - q * .5) * f, (.35 - q * .3) * f], i * 3);
+  }
+  exGeo.attributes.position.needsUpdate = exGeo.attributes.color.needsUpdate = true;
+  // effects
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const f = fx[i]; f.t += dt; const q = f.t / f.life, pp = planetPos(f.id, _a);
+    if (f.kind === 'beam') { const a = f.l.geometry.attributes.position; a.setXYZ(0, pp.x, pp.y, pp.z); a.setXYZ(1, 0, 0, 0); a.needsUpdate = true; f.l.material.opacity = .8 * (1 - q); }
+    if (f.kind === 'tag') { f.o.position.copy(pp).add(f.off); f.o.position.y += q * 1.5; f.o.element.style.opacity = String(1 - q * q); }
+    if (f.kind === 'pop') { f.s.position.copy(pp); f.s.scale.setScalar(P[f.id].size * (2 + q * 5)); f.s.material.opacity = 1 - q; }
+    if (q >= 1) { if (f.l) { scene.remove(f.l); f.l.geometry.dispose(); } if (f.o) { scene.remove(f.o); f.o.element.remove(); } if (f.s) scene.remove(f.s); fx.splice(i, 1); }
+  }
+  // camera: chase the rocket, or ease back to the overview
+  if (follow && step >= 0) {
+    const back = new THREE.Vector3(0, 0, -1).applyQuaternion(rocket.quaternion).setY(0).normalize();
+    const side = new THREE.Vector3().crossVectors(back, new THREE.Vector3(0, 1, 0)).normalize();   // three-quarter view, the rocket in profile
+    camGoal.copy(rocket.position).addScaledVector(back, 2.6).addScaledVector(side, 3.4).add(new THREE.Vector3(0, 1.1, 0));
+    tgtGoal.copy(rocket.position);
+    camera.position.lerp(camGoal, Math.min(1, real * 2)); controls.target.lerp(tgtGoal, Math.min(1, real * 4));
+  } else if (flyHome < 1) {
+    flyHome = Math.min(1, flyHome + real / 1.5);
+    camera.position.lerp(HOME, flyHome * .2); controls.target.lerp(new THREE.Vector3(), flyHome * .2);
+  }
+  updateHud(t);
+  controls.update();
+  composer.render();
+  labels.render(scene, camera);
+}
+tick();
+setTimeout(launch, 900);
+</script>
+</body>
+</html>

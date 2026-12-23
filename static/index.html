@@ -6,12 +6,16 @@
 <title>Token Orchestrator</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <script>/* apply the saved mood before first paint */
-try { const t = localStorage.getItem('to-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+try { const d = document.documentElement, t = localStorage.getItem('to-theme'), v = localStorage.getItem('to-view');
+  if (t === 'solar') { d.dataset.theme = 'hall'; d.dataset.view = 'solar'; } else if (t) d.dataset.theme = t;   /* solar used to be a mood */
+  if (v) d.dataset.view = v; } catch (e) {}
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200..600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200..600&family=Geist+Mono:wght@300;400;500&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<!-- three.js for the solar style (static/solar.js, loaded only when that style is on) -->
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 </head>
 <body>
 <header id="hud">
@@ -22,12 +26,6 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
     <b>Token</b><span>orchestrator</span>
   </div>
 
-  <div class="proj">
-    <label for="projSel">Project</label>
-    <select id="projSel"></select>
-    <button id="projAdd" class="iconbtn sm" title="Add a project folder">+</button>
-  </div>
-
   <div class="pills">
     <div class="pill" id="pOrch"><i></i>Orchestrator <span>idle</span></div>
     <div class="pill planner" id="pClaude" title="Planner settings"><i></i><b class="pn">Claude</b> <span>idle</span></div>
@@ -36,7 +34,7 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
   </div>
 
   <div class="metrics">
-    <div class="opt"><label><b class="pn">Claude</b> in</label><span id="mIn">0</span></div>
+    <div class="opt" id="mInBox"><label><b class="pn">Claude</b> in</label><span id="mIn">0</span></div>
     <div><label><b class="pn">Claude</b> out</label><span id="mOut">0</span></div>
     <div class="opt"><label>Local ≈ tokens</label><span id="mLocal">0</span></div>
     <div id="mCostBox" title="What these planner turns would cost on the API."><label>API ≈ cost</label><span id="mCost">$0.00</span></div>
@@ -51,7 +49,7 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
       <svg class="on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
       <svg class="off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
     </button>
-    <button id="btnSettings" class="iconbtn" title="Settings: the planner (Claude or another cloud AI) and the local coder">
+    <button id="btnSettings" class="iconbtn" title="Settings: the planner, the local coder and the appearance">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
     <button id="btnNew" class="ghost" title="Start a fresh planner conversation">New thread</button>
@@ -84,6 +82,7 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
     </div>
 
     <canvas id="net"></canvas>
+    <div id="solar"></div>
     <div id="tip" hidden></div>
     <div id="sim" hidden>Simulation · no tokens</div>
     <div id="boot" hidden>
@@ -117,10 +116,13 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l9.2-9.2a3.7 3.7 0 015.2 5.2l-9.2 9.2a1.8 1.8 0 01-2.6-2.6l8.5-8.5"/></svg>
         </button>
         <input type="file" id="fileInput" multiple hidden>
-        <textarea id="prompt" rows="1" placeholder="Ask for a feature…  the planner plans it, the local coder builds it"></textarea>
+        <textarea id="prompt" rows="1" spellcheck="true" lang="en" placeholder="Ask for a feature…  the planner plans it, the local coder builds it"></textarea>
+        <button type="button" id="btnMic" class="attach mic" title="Dictate: hold Ctrl+Space, or click to start and stop" aria-label="Dictate">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M8.5 21h7"/></svg>
+        </button>
         <div class="cbtns">
-          <button type="submit" id="btnSend" class="cta">Transmit <span class="o">→</span></button>
-          <button type="button" id="btnStop" class="cta danger" hidden>Stop <span class="o">■</span></button>
+          <button type="submit" id="btnSend" class="cta"><span class="v-graph">Transmit</span><span class="v-solar">Launch</span> <span class="o">→</span></button>
+          <button type="button" id="btnStop" class="cta danger" hidden><span class="v-graph">Stop</span><span class="v-solar">Abort</span> <span class="o">■</span></button>
         </div>
       </div>
     </form>
@@ -133,6 +135,7 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
       <button data-tab="brain">Brain</button>
       <button data-tab="plan">PLAN.md</button>
       <button data-tab="tasks" title="Claude Code sessions and offload runs started outside this app">Tasks <em id="taskCount">0</em></button>
+      <button data-tab="savings" title="What the smaller conversations save, compared with how the app worked before">Savings</button>
       <button id="btnHistory" class="hist" title="Show every notification of this thread">History <em id="histCount">0</em></button>
     </nav>
     <div id="tab-stream" class="tab on">
@@ -155,6 +158,11 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
       <div class="tasks-note">Claude Code sessions (desktop app, CLI, IDE) and offload.ps1 runs that were not started here. Read-only: the app only watches them.</div>
       <div id="tasksList"><div class="empty">Nothing running outside right now.</div></div>
     </div>
+    <div id="tab-savings" class="tab glass">
+      <div class="sect tasks-head">Compared with the old way
+      </div>
+      <div id="saveBody"><div class="empty">Loading…</div></div>
+    </div>
     <div id="tab-plan" class="tab glass">
       <div id="planView" class="md"><div class="empty">No PLAN.md yet.</div></div>
     </div>
@@ -163,18 +171,20 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
   <!-- planner settings -->
   <div id="settings" class="modal" hidden>
     <form id="setForm" class="mcard marble" autocomplete="off">
-      <div class="mtabs"><button type="button" class="on">Planner</button><button type="button" data-go="local">Local coder</button></div>
+      <div class="mtabs"><button type="button" class="on">Planner</button><button type="button" data-go="local">Local coder</button><button type="button" data-go="backup">Backups</button><button type="button" data-go="view">Appearance</button></div>
       <div class="bt">Planner</div>
       <div class="bsub">Who reads your request and writes PLAN.md for the local coder. The local coder still does the coding.
         Claude Code runs through the <code>claude</code> CLI (no Claude app needed).</div>
-      <div class="seg" id="setKind">
+      <div class="seg three" id="setKind">
         <button type="button" data-kind="claude"><b>Claude Code</b><small>CLI · uses your Claude sign-in</small></button>
         <button type="button" data-kind="cloud"><b>Other cloud AI</b><small>any OpenAI-compatible API</small></button>
+        <button type="button" data-kind="opencode"><b>OpenCode</b><small>OpenCode Zen · free, no key</small></button>
       </div>
       <div class="fgrid">
         <label class="f cloud-only">Provider<select id="setPreset"></select></label>
         <label class="f">Name shown<input id="setName" maxlength="24" required></label>
-        <label class="f">Colour<span class="crow"><input id="setColor" type="color"><span id="setSwatch" class="swatch"><i></i><b></b></span></span></label>
+        <div class="f">Planet<span class="crow"><input id="setColor" type="color" hidden><span id="setSwatch" class="swatch"><i></i><b></b></span></span></div>
+        <div class="f wide planets" id="setPlanet" role="radiogroup" aria-label="The planner's planet"></div>
         <label class="f wide cloud-only">Base URL<input id="setBase" placeholder="https://api.example.com/v1" spellcheck="false"></label>
         <label class="f wide">Model<span class="crow"><input id="setModel" list="setModels" spellcheck="false"><button type="button" id="setLoad" class="ghost sm cloud-only">Load list</button></span><datalist id="setModels"></datalist></label>
         <div class="f wide cloud-only freeonly"><label class="chk"><input type="checkbox" id="setFreeOnly" checked> Only free models that work with this app</label><span id="setFreeNote" class="hint"></span></div>
@@ -191,8 +201,8 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
         <button type="button" id="setForget" class="ghost cloud-only" hidden>Forget saved key</button>
         <button type="button" id="setTest" class="ghost">Test connection</button>
         <span class="sp"></span>
-        <button type="button" id="setCancel" class="ghost">Cancel</button>
-        <button type="submit" id="setSave" class="cta">Save <span class="o">→</span></button>
+        <button type="button" id="setCancel" class="ghost" title="Close Settings without saving the changes in any tab">Discard changes</button>
+        <button type="submit" id="setSave" class="cta" title="Save every tab and close. Esc or a click outside does the same">Done <span class="o">→</span></button>
       </div>
     </form>
   </div>
@@ -200,22 +210,27 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
   <!-- local coder settings -->
   <div id="localSet" class="modal" hidden>
     <form id="locForm" class="mcard marble" autocomplete="off">
-      <div class="mtabs"><button type="button" data-go="planner">Planner</button><button type="button" class="on">Local coder</button></div>
+      <div class="mtabs"><button type="button" data-go="planner">Planner</button><button type="button" class="on">Local coder</button><button type="button" data-go="backup">Backups</button><button type="button" data-go="view">Appearance</button></div>
       <div class="bt">Local coder</div>
-      <div class="bsub">The model on your GPU that writes the code from PLAN.md (through OpenCode). It can run without the Atomic Chat app.</div>
-      <div class="seg three" id="locMode">
+      <div class="bsub">The model that writes the code from PLAN.md (through OpenCode): on your GPU, or a cloud AI with an API key.</div>
+      <div class="seg four" id="locMode">
         <button type="button" data-mode="llama"><b>Run it here</b><small>this app starts llama-server with a .gguf</small></button>
         <button type="button" data-mode="server"><b>My own server</b><small>Ollama, LM Studio, any OpenAI-compatible</small></button>
         <button type="button" data-mode="atomic"><b>Atomic Chat</b><small>the app serves the model</small></button>
+        <button type="button" data-mode="cloud"><b>Cloud AI</b><small>NVIDIA, Groq, OpenRouter… with an API key</small></button>
       </div>
       <div class="fgrid">
         <label class="f">Name shown<input id="locName" maxlength="24" required></label>
-        <label class="f">Colour<span class="crow"><input id="locColor" type="color"><span id="locSwatch" class="swatch"><i></i><b></b></span></span></label>
+        <div class="f">Planet<span class="crow"><input id="locColor" type="color" hidden><span id="locSwatch" class="swatch"><i></i><b></b></span></span></div>
+        <div class="f wide planets" id="locPlanet" role="radiogroup" aria-label="The coder's planet"></div>
         <label class="f wide llama-only">Model file (.gguf)<span class="crow"><input id="locGguf" list="locGgufs" spellcheck="false" placeholder="C:\models\my-model.gguf"></span><datalist id="locGgufs"></datalist></label>
         <label class="f wide llama-only">llama-server.exe<input id="locExe" list="locExes" spellcheck="false"><datalist id="locExes"></datalist></label>
         <label class="f llama-only half">Port<input id="locPort" type="number" min="1" max="65535"></label>
         <label class="f llama-only half">Context (tokens)<input id="locCtx" type="number" min="2048" step="1024"></label>
         <label class="f wide llama-only">Extra llama-server flags<input id="locArgs" spellcheck="false"><span class="hint">Empty = the defaults (the flags Atomic Chat uses for Inkling, minus the picture projector).</span></label>
+        <div class="f wide cloud-coder"><span class="hint" id="locPlanner"></span></div>
+        <label class="f cloud-coder">Provider<select id="locPreset"></select></label>
+        <label class="f cloud-coder">API key<input id="locKey" type="password" spellcheck="false" autocomplete="off"><span class="hint" id="locKeyHint"></span></label>
         <label class="f wide not-llama">API base URL<input id="locApi" spellcheck="false" placeholder="http://127.0.0.1:11434/v1"></label>
         <label class="f wide">Model id<span class="crow"><input id="locModel" list="locModels" spellcheck="false"><button type="button" id="locLoad" class="ghost sm">Load list</button></span><datalist id="locModels"></datalist><span class="hint llama-only">The name the model is served under (any name works with llama-server).</span></label>
       </div>
@@ -223,8 +238,78 @@ try { const t = localStorage.getItem('to-theme'); if (t) document.documentElemen
       <div class="bact">
         <button type="button" id="locTest" class="ghost">Test</button>
         <span class="sp"></span>
-        <button type="button" id="locCancel" class="ghost">Cancel</button>
-        <button type="submit" id="locSave" class="cta">Save <span class="o">→</span></button>
+        <button type="button" id="locCancel" class="ghost" title="Close Settings without saving the changes in any tab">Discard changes</button>
+        <button type="submit" id="locSave" class="cta" title="Save every tab and close. Esc or a click outside does the same">Done <span class="o">→</span></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- appearance: how the orchestrator is drawn (kept in this browser's localStorage, applied before first paint) -->
+  <div id="viewSet" class="modal" hidden>
+    <div class="mcard marble">
+      <div class="mtabs"><button type="button" data-go="planner">Planner</button><button type="button" data-go="local">Local coder</button><button type="button" data-go="backup">Backups</button><button type="button" class="on">Appearance</button></div>
+      <div class="bt">Appearance</div>
+      <div class="bsub">How the orchestrator is drawn. Changes apply right away and are remembered on this computer.</div>
+      <div class="vlbl">View</div>
+      <div class="seg" id="viewMode">
+        <button type="button" data-view="graph"><b>Classic graph</b><small>the marble hall: agents as nodes on a pedestal</small></button>
+        <button type="button" data-view="solar"><b>Solar system</b><small>3D: the brain is the sun, the agents are planets you can fly around</small></button>
+      </div>
+      <div class="vlbl">Astronaut flag <span class="hint">planted on planets in the solar system view</span></div>
+      <div class="flagrow">
+        <canvas id="flagSeen" width="240" height="152"></canvas>
+        <button type="button" id="flagBtn" aria-expanded="false" aria-controls="flagPanel"><b id="flagName">Mission flag</b><small>Change flag</small></button>
+        <input id="flagFile" type="file" accept="image/*" hidden>
+      </div>
+      <div class="hint" id="flagNote"></div>
+      <div id="flagPanel" hidden>
+        <input type="search" id="flagFind" placeholder="Search flags by name" aria-label="Search flags" autocomplete="off">
+        <div class="fchips" id="flagRegion" aria-label="Filter by region"></div>
+        <div class="fchips letters" id="flagLetter" aria-label="Filter by first letter"></div>
+        <div id="flagGrid"></div>
+        <div class="hint" id="flagCount"></div>
+      </div>
+      <div class="vlbl">Mood <span class="hint" id="viewMoodHint"></span></div>
+      <div class="seg" id="viewMood">
+        <button type="button" data-theme="hall"><b>Hall</b><small>warm dark marble</small></button>
+        <button type="button" data-theme="plaster"><b>Plaster</b><small>light</small></button>
+      </div>
+      <div class="bact"><span class="sp"></span><button type="button" id="viewDone" class="cta">Done <span class="o">→</span></button></div>
+    </div>
+  </div>
+
+  <!-- backups: which free model takes over when credits run out (server: fallback.py) -->
+  <div id="backSet" class="modal" hidden>
+    <div class="mcard marble">
+      <div class="mtabs"><button type="button" data-go="planner">Planner</button><button type="button" data-go="local">Local coder</button><button type="button" class="on">Backups</button><button type="button" data-go="view">Appearance</button></div>
+      <div class="bt">Backups</div>
+      <div class="bsub">When a model's free credits run out or its provider fails, the next free model takes over with a handover file and carries on. Your own choice comes back when its credits do.</div>
+      <label class="chk bauto"><input type="checkbox" id="backAuto"> Switch by itself <span class="hint">off = ask me in a popup first</span></label>
+      <div id="backQuota"></div>
+      <div id="backLists"></div>
+      <div class="mres" id="backRes"></div>
+      <div class="bact">
+        <button type="button" id="backView" class="ghost">Last handover</button>
+        <button type="button" id="backClear" class="ghost" title="Forget which models were out and try them all again">Try all again</button>
+        <span class="sp"></span><button type="button" id="backDone" class="cta">Done <span class="o">→</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- popups about free credits: nearly used up, used up, switched -->
+  <div id="credits" aria-live="assertive"></div>
+
+  <!-- asked when the app opens: the API keys of the free cloud planner and coder -->
+  <div id="keysSet" class="modal" hidden>
+    <form id="keysForm" class="mcard marble" autocomplete="off">
+      <div class="bt">API keys</div>
+      <div class="bsub" id="keysSub">The planner and the coder run on free cloud models. Paste each provider's key (kept only on this computer, in state/secrets.json).</div>
+      <div class="fgrid" id="keysList"></div>
+      <div class="mres" id="keysRes"></div>
+      <div class="bact">
+        <span class="sp"></span>
+        <button type="button" id="keysLater" class="ghost">Later</button>
+        <button type="submit" id="keysSave" class="cta">Save keys <span class="o">→</span></button>
       </div>
     </form>
   </div>

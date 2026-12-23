@@ -4,6 +4,8 @@
    (nodes, packets, file neurons, brain) and the side panel (stream, brain, plan). */
 
 const $ = (s, r = document) => r.querySelector(s);
+const TAB = new URLSearchParams(location.search).get('tab') || '1';   // which project tab this page is (static/tabs.html)
+const shell = () => window.desktop || (window.parent !== window ? window.parent.desktop : null);   // the desktop window's bridge
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n));
 const stamp = t => new Date((t || Date.now() / 1000) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -57,9 +59,9 @@ function tint(hex, k) {
 
 /* ================================================================ API */
 async function api(path, body) {
-  const opt = body === undefined ? {} : {
+  const opt = body === undefined ? { headers: { 'X-Tab': TAB } } : {
     method: 'POST', body: JSON.stringify(body),
-    headers: { 'Content-Type': 'application/json', 'X-Token-Orchestrator': '1' },
+    headers: { 'Content-Type': 'application/json', 'X-Token-Orchestrator': '1', 'X-Tab': TAB },
   };
   const r = await fetch(path, opt);
   const j = await r.json().catch(() => ({}));
@@ -392,8 +394,35 @@ function fileNode(path) {
 
 function ref(id) { return typeof id === 'string' ? nodes[id] : id; }
 
+/* ---- solar style: a 3D solar system (static/solar.js) that takes over the drawing while that style is on.
+   The calls below (send, spark, pulse, floatText, say) go to it instead of the canvas; it reads nodes, brain,
+   files and sats itself. The canvas keeps updating its state underneath, so switching back loses nothing. */
+let SOLAR = null, solarLoading = null;
+function vid(x) {   // a thing on the graph, as the solar view names it
+  if (typeof x === 'string') return x;
+  if (!x) return null;
+  if (x.path != null) return { file: x.path, brain: isBrainFile(x.path) };
+  if (x.sid != null) return { sat: x.sid };
+  if (x.id && nodes[x.id] === x) return x.id;
+  return null;
+}
+function syncStyle() {
+  const want = document.documentElement.dataset.view === 'solar';
+  if (want && !SOLAR && !solarLoading) {
+    solarLoading = import('./solar.js')
+      .then(m => {
+        if (document.documentElement.dataset.view !== 'solar') return;
+        SOLAR = m.createSolar($('#solar'), { paced, maxStep, nodes, brain, files, sats, isBrainFile, planner: () => PLANNER, local: () => LOCALC, project: () => project, metrics: () => metrics, planets: PLANET_LIST });
+      })
+      .catch(err => { console.error('solar view', err); toast('The solar system view could not start: ' + err.message); setView('graph'); })
+      .finally(() => { solarLoading = null; syncStyle(); });
+  } else if (!want && SOLAR) { const s = SOLAR; SOLAR = null; s.destroy(); }
+}
+
+function restartSolar() { if (!SOLAR) return; const s = SOLAR; SOLAR = null; s.destroy(); syncStyle(); }
 function send(from, to, o = {}) {
   if (!live) { o.onArrive && o.onArrive(); return; }
+  if (SOLAR) { SOLAR.send(vid(from), vid(to), o); return; }
   const a = ref(from), b = ref(to);
   if (!a || !b) return;
   const [e, bend] = typeof from === 'string' && typeof to === 'string' ? edgeFor(from, to) : [null, o.bend ?? .18];
@@ -404,6 +433,7 @@ function send(from, to, o = {}) {
 }
 function spark(id, n, color) {
   if (!live) return;
+  if (SOLAR) { SOLAR.spark(vid(id), n, color); return; }
   const a = ref(id); if (!a) return;
   for (let i = 0; i < n; i++) {
     const ang = Math.random() * Math.PI * 2, sp = 25 + Math.random() * 70;
@@ -412,9 +442,10 @@ function spark(id, n, color) {
   }
   if (sparks.length > 900) sparks.splice(0, sparks.length - 900);
 }
-function pulse(id, color, big) { if (!live) return; const a = ref(id); if (!a) return; pulses.push({ a, r: a.r || 6, life: 1, color: color || a.color, big }); }
+function pulse(id, color, big) { if (!live) return; if (SOLAR) { SOLAR.pulse(vid(id), color, big); return; } const a = ref(id); if (!a) return; pulses.push({ a, r: a.r || 6, life: 1, color: color || a.color, big }); }
 function floatText(id, text, color) {
-  if (!live) return; const a = ref(id); if (!a) return;
+  if (!live) return; if (SOLAR) { SOLAR.float(vid(id), text); return; }
+  const a = ref(id); if (!a) return;
   floats.push({ x: a.x, y: a.y - (a.r || 8) - 14, text, color: color || a.color, life: 1 });
 }
 function setNode(id, state, busy) { const n = nodes[id]; if (state != null) n.state = state; if (busy != null) n.busy = busy; n.act = Math.max(n.act, .6); }
@@ -453,12 +484,31 @@ function qpt(a, b, bend, t) {
 }
 
 /* ---- update + draw */
+/* Frame limits: a 400 Hz monitor would otherwise have the app draw 400 times a second, next to a game or not. */
+const FPS = 144, FPS_AWAY = 10;   // while you use this window / while another window has the focus
+let AWAY = false;
+function syncAway() { AWAY = !document.hasFocus(); document.documentElement.classList.toggle('away', AWAY); }
+addEventListener('focus', syncAway); addEventListener('blur', syncAway); syncAway();
+const maxStep = () => AWAY ? .15 : .05;   // longest time step of an animation, so it keeps its speed at FPS_AWAY
+function paced(fn) {   // calls fn(now) for every frame that is due; returns a function that stops it
+  let raf = 0, timer = 0, next = 0, off = false;
+  const ask = () => { raf = requestAnimationFrame(step); };
+  function step(now) {
+    if (off) return;
+    const hidden = window.frameElement?.classList.contains('off');   // another project tab is in front
+    if (AWAY || hidden) timer = setTimeout(ask, 1000 / FPS_AWAY); else ask();   // first, so one bad frame can never stop the animation for good
+    if (hidden) return;
+    if (!AWAY) { if (now < next - .5) return; next = Math.max(next + 1000 / FPS, now); }
+    fn(now);
+  }
+  ask();
+  return () => { off = true; cancelAnimationFrame(raf); clearTimeout(timer); };
+}
 let lastT = performance.now();
 function frame(now) {
-  requestAnimationFrame(frame);   // first, so one bad frame can never stop the animation for good
-  const dt = Math.min(.05, Math.max(0, (now - lastT) / 1000)); lastT = now;
+  const dt = Math.min(maxStep(), Math.max(0, (now - lastT) / 1000)); lastT = now;
   if (!W || !H) return;
-  try { update(dt, now); draw(now); }
+  try { update(dt, now); if (!SOLAR) draw(now); }
   catch (err) {
     if (!frame.warned) { frame.warned = true; console.error('frame', err); }
     heal();
@@ -612,6 +662,7 @@ function bubbleText(s) {
 function say(id, text, kind) {
   if (!live || !text) return;
   const t = bubbleText(text);
+  if (SOLAR) SOLAR.say(id, t, kind);
   let b = bubbles[id];
   if (!b || b.kind !== kind || !STREAMING[kind]) b = bubbles[id] = { kind, text: '', lines: [], cur: '', done: 0, total: 0, off: 0, w: 0 };
   // streamed text: lines already laid out stay put, unless the text before them changed
@@ -952,6 +1003,16 @@ function item(who, metaHtml, t, bodyHtml, cls) {
 function mini(html) { return item('sys', `<span class="lbl">${html}</span>`, null, null, 'small'); }
 function divider(text) { return item('orch', `<span class="dot"></span><span class="lbl">${esc(text)}</span>`, null, null, 'small'); }
 function countNotes() { $('#histCount').textContent = stream.childElementCount; }
+/* a new prompt starts a new operation: fade out the cards of earlier ones (they stay in History),
+   keeping only those still running, so every card on screen belongs to the current operation */
+const isRunning = it => it.classList.contains('pending') || it.classList.contains('active') || !!it.querySelector('.streaming');
+function clearOldNotes() {
+  for (const it of stream.children) {
+    if (it.classList.contains('gone') || it.classList.contains('out') || isRunning(it)) continue;
+    it.classList.remove('open', 'pinned');
+    dismiss(it, 300);
+  }
+}
 function dismiss(it, ms = 450) {
   it.classList.add('out');
   setTimeout(() => { it.classList.add('gone'); it.classList.remove('out'); }, ms);
@@ -1025,6 +1086,8 @@ stream.addEventListener('click', ev => {
 });
 
 function md(src) {
+  const whole = String(src || ''), typed = whole.match(/^[ \t]*# *PLAN\b[\s\S]*?(?=^\s*\**\s*HANDOFF:)/im);   // a plan typed into the reply
+  if (typed) return `${md(whole.slice(0, typed.index))}<details class="planfold"><summary>The plan (saved as PLAN.md)</summary>${md(typed[0])}</details>${md(whole.slice(typed.index + typed[0].length))}`;
   const parts = String(src || '').split('```');
   return parts.map((b, i) => {
     if (i % 2) { const nl = b.indexOf('\n'); const code = nl >= 0 && /^[\w+#.-]*$/.test(b.slice(0, nl).trim()) ? b.slice(nl + 1) : b; return `<pre class="code">${esc(code.replace(/\n$/, ''))}</pre>`; }
@@ -1061,7 +1124,8 @@ function toolArg(name, inp) {
 const msgs = new Map();      // msg id -> { blocks: {index: {kind, el, raw}}, root }
 const tools = new Map();     // tool id -> { card, name, input, files }
 let localBox = null, localConsole = null;
-let metrics = { in: 0, out: 0, cost: 0, local: 0 };
+let metrics = { in: 0, cached: 0, ctx: 0, out: 0, cost: 0, local: 0 };
+let oldCost = { sid: null, seen: 0, cur: null };   // for turns saved before costs were counted per turn
 let lastClaudeRoot = null;
 let lastReply = null;        // the card holding the planner's latest answer text
 /* the final answer stays open and on screen until you close it; ⤢ opens it full size */
@@ -1081,8 +1145,32 @@ const brainFiles = new Map(); // name -> { lines, kind, hist: [] }
 let feedCount = 0;
 
 function setMetrics() {
+  $('#mInBox').title = `Tokens the planner had to read at full price. On top of that, ${fmtN(metrics.cached)} came from the provider's cache (much cheaper).`
+    + (metrics.ctx ? ` The conversation now holds ${fmtN(metrics.ctx)} tokens.` : '');
   $('#mIn').textContent = fmtN(metrics.in); $('#mOut').textContent = fmtN(metrics.out);
   $('#mLocal').textContent = fmtN(metrics.local); $('#mCost').textContent = '$' + metrics.cost.toFixed(metrics.cost < 10 ? 3 : 2);
+}
+/* top bar: hide / shorten things step by step until it fits, so New thread, minimise and X stay on screen
+   (pill texts change all the time, and a maximised window shows the extra pills that narrow ones hide) */
+const HUD_FIT = ['fit1', 'fit2', 'fit3', 'fit4'];
+let hudFitting = false;
+function fitHud() {
+  const h = $('#hud');
+  if (!h || hudFitting) return;
+  hudFitting = true;
+  // measure with the pills at full size, so things are hidden before any pill text is cut short
+  h.classList.remove(...HUD_FIT);
+  h.classList.add('measure');
+  for (const c of HUD_FIT) { if (h.scrollWidth <= h.clientWidth + 1) break; h.classList.add(c); }
+  h.classList.remove('measure');   // whatever still does not fit: the pill texts shrink with "…"
+  hudFitting = false;
+}
+{
+  let queued = false;
+  const later = () => { if (!queued) { queued = true; queueMicrotask(() => { queued = false; fitHud(); }); } };
+  new ResizeObserver(later).observe($('#hud'));
+  new MutationObserver(later).observe($('#hud'), { subtree: true, childList: true, characterData: true });
+  addEventListener('resize', later);
 }
 function pill(id, text, cls) {
   const p = $('#' + id); p.className = 'pill' + (cls ? ' ' + cls : '');
@@ -1095,7 +1183,7 @@ function claudeRoot(msg) {
   return m;
 }
 function ensureClaudeItem(m, t) {
-  if (!m.root) { m.root = item('claude', `<span class="dot"></span>${PN()} <span class="flow">${PLANNER.kind === 'cloud' ? 'cloud planner' : 'planner'}</span>`, t, '', 'tail'); m.body = m.root.querySelector('.body'); }
+  if (!m.root) { m.root = item('claude', `<span class="dot"></span>${PN()} <span class="flow">${PLANNER.kind === 'cloud' ? 'cloud planner' : PLANNER.kind === 'opencode' ? 'OpenCode planner' : 'planner'}</span>`, t, '', 'tail'); m.body = m.root.querySelector('.body'); }
   return m.body;
 }
 
@@ -1350,6 +1438,60 @@ const SFX = (() => {
     done:    t => { [523, 659, 784].forEach(f => tone(f, t, 1.1, { vol: .055, attack: .02 })); tone(1047, t + .14, 1.1, { vol: .045 }); },
     error:   t => tone(150, t, .4, { vol: .07, type: 'square', glide: .7 }),
   };
+  /* the astral set, used in the solar system view: soft swelling tones in a very large room with long echoes,
+     like radio from far off, instead of the short plain beeps */
+  let space = null;
+  function room() {
+    if (space) return space;
+    space = ctx.createGain(); space.gain.value = 1.8;
+    const dry = ctx.createGain(); dry.gain.value = .6; space.connect(dry); dry.connect(master);
+    const len = Math.ceil(ctx.sampleRate * 3.8), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let low = 0; for (let i = 0; i < len; i++) { low += (Math.random() * 2 - 1 - low) * .35; d[i] = low * Math.pow(1 - i / len, 3.2); } }
+    const verb = ctx.createConvolver(), wet = ctx.createGain(); verb.buffer = ir; wet.gain.value = .5; space.connect(verb); verb.connect(wet); wet.connect(master);
+    const echo = ctx.createDelay(1), back = ctx.createGain(), dull = ctx.createBiquadFilter(), tail = ctx.createGain();
+    echo.delayTime.value = .37; back.gain.value = .34; dull.type = 'lowpass'; dull.frequency.value = 1900; tail.gain.value = .35;
+    space.connect(echo); echo.connect(dull); dull.connect(back); back.connect(echo); dull.connect(tail); tail.connect(verb); tail.connect(master);
+    return space;
+  }
+  // one voice: two slightly detuned sines (a slow shimmer), optionally sliding, with a slow swell and a long fade
+  function star(f, t0, dur, o = {}) {
+    const g = ctx.createGain(), vol = o.vol ?? .06;
+    g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + (o.attack || .04));
+    g.gain.exponentialRampToValueAtTime(.0001, t0 + dur); g.connect(room());
+    for (const cents of [-7, 7]) {
+      const osc = ctx.createOscillator(); osc.type = o.type || 'sine'; osc.detune.value = cents; osc.frequency.setValueAtTime(f, t0);
+      if (o.glide) osc.frequency.exponentialRampToValueAtTime(f * o.glide, t0 + dur);
+      const half = ctx.createGain(); half.gain.value = .5; osc.connect(half); half.connect(g); osc.start(t0); osc.stop(t0 + dur + .05);
+    }
+  }
+  // solar wind: filtered noise sweeping from one pitch to another
+  function wind(t0, dur, vol, f0, f1) {
+    const n = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate), d = n.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = n; bp.type = 'bandpass'; bp.Q.value = 3.5;
+    bp.frequency.setValueAtTime(f0, t0); bp.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + dur * .45); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    src.connect(bp); bp.connect(g); g.connect(room()); src.start(t0); src.stop(t0 + dur);
+  }
+  const chord = (t, notes, gap, dur, o) => notes.forEach((f, i) => star(f, t + i * gap, dur, o));
+  const A = {
+    send:    t => { wind(t, 1.1, .09, 220, 2400); star(196, t, 1.2, { vol: .07, glide: 2, attack: .2 }); star(1175, t + .5, 1.1, { vol: .025 }); },
+    learn:   t => chord(t, [784, 1175, 1568, 2349, 3136], .09, 1.4, { vol: .022 }),
+    think:   t => { star(98, t, 2.2, { vol: .075, attack: .6 }); star(147, t + .1, 2, { vol: .04, attack: .7 }); star(392, t + .3, 1.6, { vol: .014, glide: 1.06, attack: .5 }); },
+    tick:    t => star(2637, t, .09, { vol: .014, attack: .005 }),
+    read:    t => star(1760, t, .28, { vol: .022, glide: .92, attack: .008 }),
+    write:   t => chord(t, [988, 1480], .1, .7, { vol: .035, attack: .012 }),
+    reply:   t => chord(t, [587, 880, 1319], .14, 1.3, { vol: .04 }),
+    halfway: t => { wind(t, 1.6, .08, 180, 3200); chord(t + .3, [294, 440, 587, 880], .16, 1.8, { vol: .045, attack: .12 }); },
+    coder:   t => { wind(t, 1.4, .05, 90, 700); star(73, t, 1.8, { vol: .09, glide: 2, attack: .35 }); star(220, t + .5, 1.3, { vol: .03, glide: 1.5, attack: .2 }); },
+    check:   t => chord(t, [1397, 1397, 1865], .22, .4, { vol: .03, attack: .006 }),
+    pass:    t => chord(t, [440, 659, 880, 1109, 1319], .11, 2, { vol: .04, attack: .06 }),
+    fail:    t => { star(311, t, 1.5, { vol: .06, glide: .84, attack: .08 }); star(220, t + .3, 1.6, { vol: .06, glide: .8, attack: .1 }); },
+    brain:   t => chord(t, [2093, 2794, 3520], .07, 1.1, { vol: .016 }),
+    done:    t => { chord(t, [196, 294, 392, 587], 0, 3.2, { vol: .045, attack: .5 }); chord(t + .5, [880, 1175, 1568], .2, 2.2, { vol: .022 }); wind(t, 2.2, .03, 2400, 300); },
+    error:   t => { star(82, t, 1.2, { vol: .09, type: 'triangle', glide: .7 }); star(87, t, 1.2, { vol: .07, type: 'triangle', glide: .7 }); wind(t, .8, .05, 700, 120); },
+  };
   const GAP = { tick: 80, read: 90 };
   function play(name) {
     if (!on || !live || !S[name]) return;
@@ -1357,7 +1499,8 @@ const SFX = (() => {
     if (now - (last[name] || 0) < (GAP[name] || 160)) return;
     last[name] = now;
     if (!ac()) return;
-    try { S[name](ctx.currentTime + .02); } catch { }
+    const set = document.documentElement.dataset.view === 'solar' ? A : S;
+    try { set[name](ctx.currentTime + .02); } catch { }
   }
   function sync() { const b = $('#btnSound'); b.classList.toggle('muted', !on); b.title = on ? 'Sounds on (click to mute)' : 'Sounds off (click to turn on)'; }
   $('#btnSound').onclick = () => { on = !on; localStorage.setItem('to-sound', on ? 'on' : 'off'); sync(); if (on) { ac(); play('reply'); } };
@@ -1377,7 +1520,7 @@ async function prime(force) {
   primedFor = key;
   const parts = c.items.map(i => `<b>${esc(i.name)}</b>${i.group === 'map' ? ` (${esc(i.note)})` : i.group === 'brain' || i.group === 'instructions' ? ` (${i.lines} lines)` : ''}`);
   item('brain', `<span class="dot"></span>${PN()} <span class="flow">briefed on ${esc(project.split(/[\\/]/).pop())}</span>`, null,
-    `<div class="note">Loaded into ${PN()}'s instructions, fresh for every request (≈${fmtN(c.tokens)} tokens): ${parts.join(' · ')}.</div>` +
+    `<div class="note">Given to ${PN()} when a conversation starts; after that only the lines that change (≈${fmtN(c.tokens)} tokens): ${parts.join(' · ')}.</div>` +
     `<div class="note">It already knows the repo and the procedure: just type what you want. It plans, writes PLAN.md and hands the coding to ${LN()} by itself.</div>`);
   setNode('claude', 'briefed · knows the repo', false);
   if (!live) return;
@@ -1397,7 +1540,7 @@ let runningDemo = false;
 
 H_.thread_reset = () => {
   stream.innerHTML = ''; msgs.clear(); tools.clear(); files.clear(); TREE.dirty = true; TREE.dirs.clear(); localBox = localConsole = null;
-  metrics = { in: 0, out: 0, cost: 0, local: 0 }; setMetrics();
+  metrics = { in: 0, cached: 0, ctx: 0, out: 0, cost: 0, local: 0 }; oldCost = { sid: null, seen: 0, cur: null }; setMetrics();
   feedCount = 0; $('#brainFeed').innerHTML = '<div class="empty">Nothing learned yet in this thread.</div>';
   showPlan(''); divider('new thread');
   flowEl.innerHTML = ''; stepN = 0; bubbles.claude = bubbles.local = null; primedFor = '';
@@ -1406,9 +1549,7 @@ H_.thread_reset = () => {
 };
 H_.project = e => {
   project = e.path || ''; TREE.dirty = true;
-  syncProjects();
   divider('linked to ' + (project.split(/[\\/]/).pop() || project));
-  if (e.git === false) item('bad', '<span class="dot"></span>Not a git repo', e.t, '<span class="note">offload.ps1 needs git. Run <code>git init</code> in this folder before handing work to Inkling.</span>');
   loadPlan();
   if (live) { checkBrain(); setTimeout(() => prime(true), 900); }
 };
@@ -1422,11 +1563,12 @@ H_.run_end = e => {
   setBusy(false); setNode('orch', 'idle', false); pill('pOrch', 'idle');
   for (const id of ['claude', 'local', 'check']) nodes[id].busy = false;
   $('#sim').hidden = true; runningDemo = false;
-  if (e.stopped) { mini('<b>run stopped</b>'); if (live) { progEnd('stopped', 'bad'); step('Run stopped', COL.bad); } }
+  if (e.stopped) { mini('<b>run stopped</b>'); if (live) { progEnd('stopped', 'bad'); step('Run stopped', COL.bad); if (SOLAR) SOLAR.rocketHome('aborted'); } }
   else if (live && !PROG.el.hidden && PROG.v < 100) progEnd('finished');
 };
 H_.claude_turn_start = e => {
   if (e.source === 'user') {
+    if (live) clearOldNotes();
     const fs = e.files || [];
     const atts = fs.length ? `<div class="atts">${fs.map(f => f.kind === 'image'
       ? `<a class="img" href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(f.name)} · ${fmtSize(f.size)}" style="background-image:url('${esc(f.url)}')"></a>`
@@ -1438,8 +1580,8 @@ H_.claude_turn_start = e => {
       SFX.play('send'); prog(10, `briefing ${PLANNER.name}`);
       step(`${WHO.you()} → ${WHO.orch()}: your prompt (${(e.text || '').length} chars${fs.length ? `, ${fs.length} attachment${fs.length > 1 ? 's' : ''}` : ''})`, COL.you);
     }
-    send('you', 'orch', { label: lbl, size: fs.length ? 4.6 : 3.6, onArrive: () => {
-      step(`${WHO.orch()} → ${WHO.planner()}: prompt + project briefing`, COL.orch);
+    send('you', 'orch', { label: lbl, cargo: e.text || lbl, size: fs.length ? 4.6 : 3.6, onArrive: () => {
+      step(`${WHO.orch()} → ${WHO.planner()}: prompt${e.resume ? '' : ' + project briefing'}`, COL.orch);
       send('orch', 'claude', { label: lbl, size: fs.length ? 5 : 4 });
     } });
   } else {
@@ -1460,7 +1602,7 @@ H_.context_attached = e => {
   if (!live) return;
   const items = e.items || [];
   const names = items.map(i => i.group === 'map' ? `file map (${i.note})` : i.name);
-  step(`${WHO.orch()} attaches the briefing → ${WHO.planner()}: ${esc(names.join(' · '))} (≈${fmtN(e.tokens || 0)} tokens)`, COL.brain);
+  step(`${WHO.orch()} ${e.update ? 'adds what changed in the briefing' : 'attaches the briefing'} → ${WHO.planner()}: ${esc(names.join(' · '))} (≈${fmtN(e.tokens || 0)} tokens)`, COL.brain);
   prog(15, `${PLANNER.name} is getting the project briefing`);
   SFX.play('learn');
   let k = 0;
@@ -1474,6 +1616,7 @@ H_.context_attached = e => {
     onArrive: () => send('orch', 'claude', { color: COL.brain, label: `briefing ≈${fmtN(e.tokens || 0)} tok`, size: 4.5 }) }), 120 * k);
 };
 H_.claude_init = e => {
+  oldCost.cur = e.session_id;
   pill('pClaude', 'connected', 'busy');
   mini(e.session_id === 'cloud' ? `${PN()} · model <b>${esc(e.model || '?')}</b> · ${e.tools} tools · ${esc(e.permission || '')}`
     : `${PN()} · session <b>${esc((e.session_id || '').slice(0, 8))}</b> · model <b>${esc(e.model || '?')}</b> · ${e.tools} tools`);
@@ -1566,13 +1709,47 @@ H_.file_touch = e => {
   if (live && e.op === 'write') SFX.play('write');
   if (!live) { f.heat = 0; }
 };
+/* Claude Code reports what the whole session cost so far. New events carry the turn's own cost (and cost_total);
+   events saved by older versions hold the running total, so take the difference. */
+function turnCost(e) {
+  if (e.cost_total !== undefined || !oldCost.cur || oldCost.cur === 'cloud' || oldCost.cur === 'demo') return e.cost || 0;
+  const c = e.cost || 0, d = oldCost.sid === oldCost.cur && c >= oldCost.seen ? c - oldCost.seen : c;
+  oldCost.sid = oldCost.cur; oldCost.seen = c;
+  return d;
+}
+H_.context_rotated = e => {
+  $('#credits [data-slot="fresh"]')?.remove();
+  mini(`<b>fresh conversation</b> · ${PN()} starts ${e.manual ? 'your next' : 'this'} request with a short recap instead of carrying ${fmtN(e.tokens || 0)} tokens`);
+  if (live && !e.manual) step(`${WHO.orch()} starts a fresh conversation for ${WHO.planner()} (${fmtN(e.tokens || 0)} tokens put away, recap attached)`, COL.orch);
+};
+/* the conversation is big and between tasks: say so, and let the user start fresh (the thread on screen stays) */
+H_.fresh_hint = e => {
+  mini(`<b>big conversation</b> · ${fmtN(e.tokens || 0)} tokens: a fresh start would likely save usage`);
+  if (!live) return;
+  const box = $('#credits');
+  box.querySelector('[data-slot="fresh"]')?.remove();
+  const p = el('div', 'cpop low', `<b class="h">A fresh start would likely help</b><p>${PN()} now re-reads about ${fmtN(e.tokens || 0)} tokens on every step. Starting fresh keeps this thread on screen; ${PN()} gets a short recap of your last requests, so details it was only told in chat may be lost. Worth it if you have a couple more features to do.</p><p class="err" hidden></p><div class="acts"><button type="button" class="cta">Start fresh</button><button type="button" class="ghost">Keep going</button></div><button class="x" title="Dismiss">×</button>`);
+  p.dataset.slot = 'fresh'; p.setAttribute('role', 'alertdialog'); p.setAttribute('aria-label', 'A fresh start would likely help');
+  const go = p.querySelector('.cta');
+  go.onclick = async () => {
+    go.disabled = true;
+    try { await api('/api/fresh', {}); p.remove(); }
+    catch (err) { const x = p.querySelector('.err'); x.textContent = err.message; x.hidden = false; go.disabled = false; }
+  };
+  p.querySelector('.ghost').onclick = p.querySelector('.x').onclick = () => p.remove();
+  box.append(p);
+};
 H_.claude_result = e => {
-  metrics.in += e.input_tokens || 0; metrics.out += e.output_tokens || 0; metrics.cost += e.cost || 0; setMetrics();
+  const cost = turnCost(e), fresh = e.fresh_tokens ?? e.input_tokens ?? 0, cached = e.cached_tokens || 0;
+  metrics.in += fresh; metrics.cached += cached; metrics.out += e.output_tokens || 0; metrics.cost += cost;
+  if (e.context_tokens) metrics.ctx = e.context_tokens;
+  setMetrics();
+  if (live && $('#tab-savings').classList.contains('on')) loadSavings();
   const handoff = /^\s*\**\s*HANDOFF:\s*(offload|check)/im.test(e.text || '');
   setNode('claude', handoff ? 'handed off' : 'idle', false);
   pill('pClaude', handoff ? 'handed off' : (e.is_error ? 'error' : 'idle'), e.is_error ? 'bad' : 'on');
   item('claude', `<span class="dot"></span><span class="lbl">${PN()} ${handoff ? 'handed off' : 'finished'} · <b>${e.turns}</b> steps · ${(e.duration_ms / 1000).toFixed(1)}s · ` +
-    `in ${e.estimated ? '≈' : ''}${fmtN(e.input_tokens)} · out ${e.estimated ? '≈' : ''}${fmtN(e.output_tokens)}${e.cost ? ' · $' + e.cost.toFixed(4) : ''}</span>`, e.t, null, 'small');
+    `in ${e.estimated ? '≈' : ''}${fmtN(fresh)}${cached ? ` (+${fmtN(cached)} cached)` : ''} · out ${e.estimated ? '≈' : ''}${fmtN(e.output_tokens)}${cost ? ' · $' + cost.toFixed(4) : ''}</span>`, e.t, null, 'small');
   if (e.is_error) item('bad', `<span class="dot"></span>${PN()} error`, e.t, `<pre>${esc(e.text || e.subtype)}</pre>`);
   if (e.denials && e.denials.length) {
     item('bad', `<span class="dot"></span>${e.denials.length} tool call(s) blocked by the allowlist`, e.t,
@@ -1584,7 +1761,8 @@ H_.claude_result = e => {
   }
   if (handoff && live) step(`${WHO.planner()} wrote PLAN.md and hands the coding to ${WHO.local()}`, PLANNER.color);
   if (!handoff && lastReply && lastReply.isConnected && !e.is_error) pinReply(lastReply);
-  if (!handoff && live) { if (e.is_error) { SFX.play('error'); progEnd('error', 'bad'); } else { SFX.play('done'); progEnd(`done · ${PLANNER.name} answered`); } }
+  if (!handoff && live) shell()?.attention?.();
+  if (!handoff && live) { if (e.is_error){ SFX.play('error'); progEnd('error', 'bad'); } else { SFX.play('done'); progEnd(`done · ${PLANNER.name} answered`); } }
   lastReply = null;
   for (const m of msgs.values()) {
     for (const b of Object.values(m.blocks)) if (b.kind === 'text' && b.el.classList.contains('streaming')) { b.el.classList.remove('streaming'); b.el.innerHTML = md(b.raw); }
@@ -1765,7 +1943,7 @@ H_.error = e => {
 };
 H_.planner = e => {
   applyPlanner(e);
-  item('claude', `<span class="dot"></span><span class="lbl">Planner: <b>${PN()}</b> · ${esc(e.kind === 'cloud' ? `${e.preset_label} · ${e.model}` : 'Claude Code' + (e.model ? ' · ' + e.model : ''))}</span>`, e.t, null, 'small');
+  item('claude', `<span class="dot"></span><span class="lbl">Planner: <b>${PN()}</b> · ${esc(e.kind === 'cloud' ? `${e.preset_label} · ${e.model}` : e.kind === 'opencode' ? `OpenCode Zen · ${e.model}` : 'Claude Code' + (e.model ? ' · ' + e.model : ''))}</span>`, e.t, null, 'small');
   if (live) { pulse('claude', COL.claude, true); spark('claude', 24); setTimeout(() => prime(true), 700); }
 };
 H_.local = e => {
@@ -1773,6 +1951,48 @@ H_.local = e => {
   item('local', `<span class="dot"></span><span class="lbl">Local coder: <b>${LN()}</b> · ${esc(e.model_id || '')} · ${esc(e.runner || '')}${e.restarted ? ' · restarting…' : ''}</span>`, e.t, null, 'small');
   if (live) { pulse('local', COL.local, true); spark('local', 24); }
 };
+
+/* free credits nearly used up, used up, or another model took over: a card in the stream and a popup that stays */
+const CREDIT_WORD = { low: 'Credits nearly used up', out: 'Credits used up', switched: 'Backup took over', back: 'Back on your model' };
+H_.credits = e => {
+  item(e.level === 'out' ? 'bad' : 'sys', `<span class="dot"></span>${CREDIT_WORD[e.level] || 'Credits'} <span class="flow">${esc(e.role)}</span>`, e.t,
+    `<b>${esc(e.title)}</b><br><span class="note">${esc(e.text)}</span>`, 'full');
+  if (live) creditsPopup(e);
+};
+function creditsPopup(e) {
+  const box = $('#credits');
+  const slot = e.role + (e.level === 'low' ? '-low' : '');   // one per role for what happened, one for the warning
+  if (e.level !== 'low') box.querySelector(`[data-slot="${slot}-low"]`)?.remove();   // that model is not in use any more
+  box.querySelector(`[data-slot="${slot}"]`)?.remove();
+  const p = el('div', `cpop ${e.level}`, `<b class="h">${esc(e.title)}</b><p>${esc(e.text)}</p><p class="err" hidden></p><div class="acts"></div><button class="x" title="Dismiss">×</button>`);
+  p.dataset.slot = slot; p.setAttribute('role', 'alertdialog'); p.setAttribute('aria-label', e.title);
+  const btn = (label, cls, fn) => { const b = el('button', cls, esc(label)); b.type = 'button'; b.onclick = () => fn(b); p.querySelector('.acts').append(b); };
+  const fail = m => { const x = p.querySelector('.err'); x.textContent = m; x.hidden = false; };
+  if (e.to && (e.level === 'low' || e.level === 'out')) {
+    btn(e.level === 'out' ? `Switch to ${e.to} and continue` : `Switch to ${e.to} now`, 'cta', async b => {
+      b.disabled = true;
+      try {
+        const r = await api('/api/backup', { action: 'switch', role: e.role, resume: e.level === 'out' });
+        if (r.queued) { p.querySelector('p').textContent = `${r.to} takes over as soon as the step that is running now ends.`; b.remove(); } else p.remove();
+        pollState();
+      } catch (err) { fail(err.message); b.disabled = false; }
+    });
+  }
+  if (e.handover) btn('Read the handover file', 'ghost', openHandover);
+  btn('Backups', 'ghost', () => { p.remove(); openBackups(); });
+  p.querySelector('.x').onclick = () => p.remove();
+  box.append(p);
+  if (e.level === 'low' || e.level === 'out') SFX.play('error');
+}
+async function openHandover() {
+  try {
+    const r = await api('/api/handover');
+    if (!r.text) return toast('There is no handover file yet: it is written when a model runs low or another one takes over.');
+    $('#readerTitle').textContent = 'Handover · ' + r.path;
+    $('#readerBody').innerHTML = md(r.text);
+    $('#reader').hidden = false;
+  } catch (err) { toast(err.message); }
+}
 
 function handle(e) {
   const fn = H_[e.type];
@@ -1811,7 +2031,7 @@ function renderAtt() {
 }
 async function uploadFile(file) {
   const r = await fetch('/api/upload', { method: 'POST', body: file, headers: {
-    'X-Token-Orchestrator': '1', 'X-Filename': encodeURIComponent(file.name || 'file'),
+    'X-Token-Orchestrator': '1', 'X-Tab': TAB, 'X-Filename': encodeURIComponent(file.name || 'file'),
     'Content-Type': file.type || 'application/octet-stream' } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.statusText);
@@ -1845,6 +2065,119 @@ promptEl.addEventListener('paste', ev => {
   const fs = [...(ev.clipboardData?.files || [])];
   if (fs.length) { ev.preventDefault(); addFiles(fs); }
 });
+/* ---- dictation: hold Ctrl+Space (or click the mic) and talk; Groq's free Whisper turns it into text that lands
+   in the prompt at the cursor, ready to edit before sending (server: /api/transcribe) */
+const DICT = { state: 'idle', ready: null, hold: false, cancel: false, rec: null, stream: null, chunks: [],
+  t0: 0, peak: 0, timer: 0, raf: 0, actx: null };
+const micBtn = $('#btnMic');
+const MIC_MAX_MS = 5 * 60 * 1000, MIC_SILENT = 0.05;   // auto-stop after 5 minutes; below this level = nothing said
+const dictInfo = () => api('/api/dictation').then(d => (DICT.ready = d.ready, d)).catch(() => ({ ready: null }));
+dictInfo();
+function micState(s) {
+  DICT.state = s;
+  micBtn.classList.toggle('rec', s === 'rec'); micBtn.classList.toggle('busy', s === 'busy');
+  micBtn.title = s === 'rec' ? 'Listening… release Ctrl+Space (or click) to finish, Esc to cancel'
+    : s === 'busy' ? 'Turning your speech into text…' : 'Dictate: hold Ctrl+Space, or click to start and stop';
+  nodes.you.state = s === 'rec' ? 'listening…' : s === 'busy' ? 'transcribing…' : promptEl.value ? 'composing…' : 'operator';
+}
+async function micStart(hold) {
+  if (DICT.state !== 'idle') return;
+  if (DICT.ready === false && !(await dictInfo()).ready) {
+    return toast('Dictation needs a free Groq API key (console.groq.com/keys, no card needed). '
+      + 'Set GROQ_API_KEY and restart, or save the key with Groq as the provider in Settings.');
+  }
+  Object.assign(DICT, { hold, cancel: false, chunks: [], peak: 0 });
+  micState('rec');
+  try {
+    DICT.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (e) {
+    micState('idle');
+    return toast(e.name === 'NotAllowedError'
+      ? 'The microphone is blocked. Allow it in Windows Settings > Privacy & security > Microphone (also "Let desktop apps access your microphone").'
+      : e.name === 'NotFoundError' ? 'No microphone found.' : `Microphone: ${e.message}`);
+  }
+  if (DICT.cancel) { micRelease(); return micState('idle'); }   // let go before the mic had opened
+  const type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  const rec = DICT.rec = new MediaRecorder(DICT.stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : {});
+  rec.ondataavailable = ev => { if (ev.data.size) DICT.chunks.push(ev.data); };
+  rec.onstop = () => micSend(rec.mimeType);
+  rec.start();
+  DICT.t0 = performance.now();
+  DICT.timer = setTimeout(() => micStop(), MIC_MAX_MS);
+  micMeter();
+}
+function micMeter() {   // voice level -> the mic's ring and the "you" node
+  try {
+    DICT.actx = new AudioContext();
+    const an = DICT.actx.createAnalyser(); an.fftSize = 512;
+    DICT.actx.createMediaStreamSource(DICT.stream).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    const tick = () => {
+      an.getByteTimeDomainData(buf);
+      let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v - 128));
+      const lvl = Math.min(1, p / 64);
+      DICT.peak = Math.max(DICT.peak, lvl);
+      micBtn.style.setProperty('--lvl', lvl.toFixed(2));
+      nodes.you.act = Math.max(nodes.you.act, lvl);
+      DICT.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  } catch (e) { DICT.peak = 1; }   // no meter: never treat the clip as silence
+}
+function micRelease() {
+  clearTimeout(DICT.timer); cancelAnimationFrame(DICT.raf);
+  if (DICT.actx) DICT.actx.close().catch(() => {});
+  if (DICT.stream) DICT.stream.getTracks().forEach(t => t.stop());   // the Windows mic indicator goes off
+  DICT.actx = DICT.stream = null;
+  micBtn.style.removeProperty('--lvl');
+}
+function micStop(cancel = false) {
+  if (DICT.state !== 'rec') return;
+  if (cancel || !DICT.rec || performance.now() - DICT.t0 < 350) DICT.cancel = true;   // Esc, or a tap rather than speech
+  if (DICT.rec) DICT.rec.stop();   // -> onstop -> micSend
+}
+async function micSend(type) {
+  DICT.rec = null;
+  micRelease();
+  const blob = new Blob(DICT.chunks, { type: type || 'audio/webm' });
+  DICT.chunks = [];
+  if (DICT.cancel || !blob.size) return micState('idle');
+  // Whisper invents words ("Thank you.") for silence, and each clip counts against Groq's free limit
+  if (DICT.peak < MIC_SILENT) { micState('idle'); return toast('Dictation: no speech heard. Check the microphone or speak a little louder.'); }
+  micState('busy');
+  try {
+    const r = await fetch('/api/transcribe', { method: 'POST', body: blob,
+      headers: { 'X-Token-Orchestrator': '1', 'X-Tab': TAB, 'Content-Type': blob.type } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (r.status === 400 || r.status === 401) DICT.ready = false; throw new Error(j.error || r.statusText); }
+    insertDictation(j.text || '');
+  } catch (e) {
+    toast(`Dictation: ${e.message}`);
+  } finally {
+    micState('idle');
+  }
+}
+function insertDictation(text) {   // at the cursor (or over the selection), with spaces where they are needed
+  text = text.trim();
+  if (!text) return;
+  const v = promptEl.value, a = promptEl.selectionStart ?? v.length, b = promptEl.selectionEnd ?? v.length;
+  const pre = a > 0 && !/\s$/.test(v.slice(0, a)) ? ' ' : '', post = b < v.length && !/^\s/.test(v.slice(b)) ? ' ' : '';
+  promptEl.value = v.slice(0, a) + pre + text + post + v.slice(b);
+  promptEl.focus();
+  promptEl.setSelectionRange(a + pre.length + text.length, a + pre.length + text.length);
+  promptEl.dispatchEvent(new Event('input'));
+}
+micBtn.onclick = () => DICT.state === 'rec' ? micStop() : micStart(false);
+document.addEventListener('keydown', ev => {
+  if (ev.code === 'Space' && ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey) {
+    ev.preventDefault();
+    if (!ev.repeat && !document.querySelector('.modal:not([hidden])')) micStart(true);
+  } else if (ev.key === 'Escape' && DICT.state === 'rec') micStop(true);
+});
+document.addEventListener('keyup', ev => {
+  if (DICT.hold && DICT.state === 'rec' && (ev.code === 'Space' || ev.key === 'Control')) micStop();
+});
+window.addEventListener('blur', () => { if (DICT.hold && DICT.state === 'rec') micStop(); });   // keyup lost to another window
 { // drop anywhere on the window
   let depth = 0;
   const hasFiles = ev => [...(ev.dataTransfer?.types || [])].includes('Files');
@@ -1875,22 +2208,6 @@ $('#btnNew').onclick = async () => {
   if (!confirm(`Start a new thread? ${PLANNER.name} forgets this conversation (the transcript is archived in state/archive).`)) return;
   api('/api/new_thread', {}).catch(err => toast(err.message));
 };
-let knownProjects = [];
-function syncProjects() {
-  const sel = $('#projSel');
-  const list = [...new Set([project, ...knownProjects].filter(Boolean))];
-  sel.innerHTML = list.map(p => `<option value="${esc(p)}" ${p === project ? 'selected' : ''}>${esc(p.split(/[\\/]/).pop())}  ·  ${esc(p)}</option>`).join('');
-}
-$('#projSel').onchange = ev => {
-  const path = ev.target.value;
-  if (path === project) return;
-  if (!confirm(`Switch to ${path}? This starts a new thread.`)) { syncProjects(); return; }
-  api('/api/project', { path }).catch(err => { toast(err.message); syncProjects(); });
-};
-$('#projAdd').onclick = () => {
-  const path = prompt('Project folder (full path):');
-  if (path) api('/api/project', { path }).then(() => { knownProjects.unshift(path); }).catch(err => toast(err.message));
-};
 function showTab(name, history = false) {
   for (const x of document.querySelectorAll('#panel nav [data-tab]')) x.classList.toggle('on', x.dataset.tab === name && !history);
   $('#btnHistory').classList.toggle('on', history);
@@ -1899,7 +2216,83 @@ function showTab(name, history = false) {
   jump.hidden = true;
   if (history) { follow = true; stream.scrollTop = stream.scrollHeight; }
   if (name === 'brain') refreshBrainText();
+  if (name === 'savings') loadSavings();
 }
+/* ---- Savings tab: what the turns really used, next to an estimate of the same turns done the old way */
+let saveScope = 'thread', SAVE = null;
+/* [switch, ledger part, name, what it does, when a change of the switch takes effect] */
+const NEXT_MSG = 'from the next message', NEXT_CONV = 'from the next new conversation';
+const SAVE_ROWS = {
+  claude: [
+    ['fresh', 'fresh', "Fresh start after an hour's break", 'Claude would have to load the whole old conversation again at full price. A new one with a short recap is cheaper at once.', NEXT_MSG],
+    ['mid', null, 'Fresh start in the middle of your work', 'Costs extra first and pays back only in long threads. What it saves is counted in the row above.', NEXT_MSG],
+    ['lean', 'lean', 'Claude Code without tools it cannot use', 'Leaves out the descriptions of extra tools, skills and plugins (estimate: about 11k tokens a step).', NEXT_CONV],
+    ['plan', 'plan', 'Plan comes in the reply', 'The app saves it as PLAN.md. Claude does not need another step after writing the file, just to hand off.', NEXT_MSG],
+    ['state', 'state', 'App updates the current task', 'The app sets and clears "Current task" in STATE.md, so Claude needs one step less after the coder is done.', NEXT_MSG],
+    ['brief', 'brief', 'Briefing updates', 'Tells Claude what changed in Brain.md and STATE.md during a conversation. Costs a few tokens.', NEXT_MSG],
+  ],
+  other: [
+    ['fresh', 'fresh', 'Fresh start after a finished task', 'Old, finished work is not sent again with every step once the conversation has grown big.', NEXT_MSG],
+    ['brief', 'brief', 'Only the briefing lines that changed', "Keeps the conversation in the provider's cache. Off: the planner gets no updates during a conversation.", NEXT_MSG],
+    ['plan', 'plan', 'Plan comes in the reply', 'The app saves it as PLAN.md, so the planner needs one step less. Weaker models can be less reliable with it.', NEXT_MSG],
+    ['state', 'state', 'App updates the current task', 'The app sets and clears "Current task" in STATE.md, so the planner needs one step less after the coder is done.', NEXT_MSG],
+    ['files', 'files', 'Old attachments left out', 'Cloud API planner only: a text file is sent for the request it came with, not for ever.', NEXT_MSG],
+    ['writes', 'writes', 'Old file contents and app messages shortened', 'Cloud API planner only: what was already saved to a file is not sent again.', NEXT_MSG],
+  ],
+};
+const PART_NAMES = { fresh: 'Fresh starts', lean: 'Claude Code without tools it cannot use', plan: 'Plan comes in the reply', state: 'App updates the current task', brief: 'Briefing updates', files: 'Old attachments left out', writes: 'Old file contents shortened' };
+const usd = n => '$' + Math.abs(n).toFixed(Math.abs(n) < 10 ? 3 : 2);
+const less = (old, now) => old > 0 ? Math.round((1 - now / old) * 100) : 0;
+const lessText = p => p > 0 ? `${p}% less` : p < 0 ? `${-p}% more` : 'about the same';
+function saveBars(title, hint, old, now, fmt) {
+  const max = Math.max(old, now, 1e-9);
+  const row = (k, name, v) => `<div class="sv-row ${k}" title="${name}: ${fmt(v)}"><span>${name}</span><div class="sv-track"><i style="width:${(v / max * 100).toFixed(1)}%"></i></div><b>${fmt(v)}</b></div>`;
+  return `<div class="sv-block"><div class="sv-h" title="${esc(hint)}"><b>${title}</b><em>${lessText(less(old, now))}</em></div>${row('old', 'Old way ≈', old)}${row('now', 'Now', now)}</div>`;
+}
+/* every setting of the planner in use, with its switch and what it saved */
+function saveRows(d, s, unit) {
+  const val = p => { const v = s.turns ? (s.parts[p] || {})[unit] || 0 : 0; return Math.abs(v) < (unit === 'usd' ? .0005 : 1) ? ['zero', '0'] : [v > 0 ? 'plus' : 'minus', (v > 0 ? 'saved ' : 'cost ') + (unit === 'usd' ? usd(v) : fmtN(Math.abs(v)))]; };
+  if (!d.settings) return `<div class="tasks-note">Restart the app to get the switches here.</div>`;
+  const rows = SAVE_ROWS[d.group], shown = new Set(rows.map(r => r[1]));
+  return rows.map(([id, part, name, why, when]) => {
+    const [c, t] = part ? val(part) : ['zero', ''], on = !!d.settings[id];
+    return `<div class="sv-part ${c}${on ? '' : ' off'}"><div><b>${name}</b><span>${t}</span><label class="sw"><input type="checkbox" data-saver="${id}" aria-label="${esc(name)}" ${on ? 'checked' : ''}><i></i></label></div><small>${why} <em>Changes count ${when}.</em></small></div>`;
+  }).join('') + Object.keys(PART_NAMES).filter(p => !shown.has(p) && val(p)[0] !== 'zero').map(p =>   // from turns with another planner
+    `<div class="sv-part ${val(p)[0]}"><div><b>${PART_NAMES[p]}</b><span>${val(p)[1]}</span></div><small>With another planner.</small></div>`).join('');
+}
+async function loadSavings() {
+  try { SAVE = await api('/api/savings'); } catch (err) { $('#saveBody').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+  renderSavings();
+}
+function renderSavings() {
+  const d = SAVE, s = d[saveScope], unit = s.priced ? 'usd' : 'tokens', box = $('#saveBody');
+  const scope = `<div class="sv-scope">${[['thread', 'This thread'], ['all', 'All time']].map(([k, n]) => `<button type="button" data-scope="${k}" class="${k === saveScope ? 'on' : ''}" aria-pressed="${k === saveScope}">${n}</button>`).join('')}</div>`;
+  const on = d.settings || {}, near = d.progress != null && !d.own_limits ? `${Math.min(100, Math.floor(d.progress * 100))}% of the way to a fresh start in the middle of your work. ` : '';
+  const next = `<div class="tasks-note">${d.context ? `The conversation holds ${fmtN(d.context)} tokens now. ` : ''}${d.group === 'other' && on.fresh ? `After a finished task it starts fresh once it passes ${fmtN(d.limits.other)} tokens. ` : ''}${on.mid ? near : ''}${on.lean && d.open && !d.lean ? 'It still runs with all of Claude Code\'s tools; the next new conversation will not.' : ''}</div>`;
+  const rows = `<div class="sect">Settings for ${d.group === 'claude' ? 'Claude Code' : 'this planner'}, and what each one did</div>` + saveRows(d, s, unit);
+  if (!s.turns) { box.innerHTML = scope + next + `<div class="empty">Nothing measured yet${saveScope === 'thread' ? ' in this thread' : ''}. It fills in after the planner's next turn.</div>` + rows; return; }
+  const diff = s.old[unit] - s.now[unit], pct = less(s.old[unit], s.now[unit]);
+  const amount = unit === 'usd' ? usd(diff) : fmtN(Math.abs(diff)) + ' tokens';
+  box.innerHTML = scope +
+    `<div class="sv-hero"><b>${diff >= 0 ? '' : '+'}${Math.abs(pct)}%</b><span>${diff >= 0 ? 'less' : 'more'} ${unit === 'usd' ? 'cost' : 'sent'} than the old way: about ${amount} ${diff >= 0 ? 'saved' : 'extra so far'}, over ${s.turns} planner turn${s.turns > 1 ? 's' : ''} and ${s.resets} fresh start${s.resets === 1 ? '' : 's'}</span></div>` + next +
+    (s.priced ? saveBars('Cost at API prices', 'Claude turns, and cloud models with a price in Settings. A Claude subscription is not charged this; it is the fairest measure of how much was used.', s.old.usd, s.now.usd, usd) : '') +
+    saveBars('Tokens sent', 'Everything the planner was sent, the cheap cached part included', s.old.tokens, s.now.tokens, fmtN) +
+    saveBars('Of those, read at full price', 'Tokens the provider did not have in its cache', s.old.full, s.now.full, fmtN) +
+    rows +
+    (saveScope === 'thread' && d.requests.length ? `<div class="sect">By request</div><table class="sv-req"><thead><tr><th>Request</th><th>Old ≈</th><th>Now</th></tr></thead><tbody>` + d.requests.map(q => {
+      const u = q.priced ? 'usd' : 'tokens', f = u === 'usd' ? usd : fmtN;
+      return `<tr title="${esc(q.ask)}"><td>${esc(q.ask) || '…'}${q.resets ? '<small>fresh start</small>' : ''}</td><td>${f(q.old[u])}</td><td>${f(q.now[u])}</td></tr>`; }).join('') + '</tbody></table>' : '') +
+    `<div class="tasks-note sv-foot"><b>Now</b> is what the provider reported${s.estimated ? ' (some turns estimated: that model does not report usage)' : ''}. <b>Old way</b> is an estimate of the same turns with one never-ending conversation, counted as if it was summarised at 160k tokens. It cannot see everything: after a fresh start the planner may read a file again that it already knew, and that makes the estimate a little too kind.</div>`;
+}
+$('#saveBody').addEventListener('click', ev => { const b = ev.target.closest('[data-scope]'); if (b) { saveScope = b.dataset.scope; renderSavings(); } });
+$('#saveBody').addEventListener('change', async ev => {
+  const name = ev.target.dataset.saver; if (!name || !SAVE) return;
+  const on = ev.target.checked;
+  SAVE.settings = { ...SAVE.settings, [name]: on }; renderSavings();       // at once; the server's answer follows
+  const again = $(`#saveBody [data-saver="${name}"]`); if (again) again.focus();
+  try { SAVE.settings = (await api('/api/savings', { name, on, group: SAVE.group })).settings; } catch (err) { toast(err.message); await loadSavings(); return; }
+  renderSavings();
+});
 for (const b of document.querySelectorAll('#panel nav [data-tab]')) {
   // clicking the open Brain / PLAN.md drawer again closes it back to the notifications
   b.onclick = () => showTab(b.classList.contains('on') && b.dataset.tab !== 'stream' ? 'stream' : b.dataset.tab);
@@ -1943,7 +2336,7 @@ async function pollState() {
     const s = await api('/api/state');
     applyPlanner(s.planner);
     renderBoot(s.boot);
-    knownProjects = s.projects || []; if (!project) project = s.project || ''; syncProjects();
+    if (!project) project = s.project || '';
     applyLocal(s.local);
     const bootLocal = (s.boot?.items || []).find(i => i.id === 'atomic');
     const starting = bootLocal && bootLocal.status === 'working';
@@ -1957,7 +2350,7 @@ async function pollState() {
 
 /* ================================================================ BOOT */
 function connect() {
-  const es = new EventSource('/api/events');
+  const es = new EventSource('/api/events?tab=' + TAB);
   es.onmessage = m => { try { handle(JSON.parse(m.data)); } catch (err) { console.error(err); } };
   es.addEventListener('caught_up', () => {
     live = true; setMetrics(); stream.scrollTop = stream.scrollHeight;
@@ -2183,47 +2576,139 @@ $('#tasksList').addEventListener('click', ev => {
 $('#outsideOn').onchange = ev => api('/api/outside', { enabled: ev.target.checked }).catch(err => toast(err.message));
 setInterval(() => { if (OUT.sessions.size || OUT.offloads.size) { renderTasks(); for (const s of OUT.sessions.values()) satFor(s); } }, 5000);
 
+/* ================================================================ PLANETS: the planner and the coder each are a planet in the solar view
+   (Earth is You). Settings picks the planet; the agent's colour everywhere in the app follows from it. */
+const PLANET_LIST = [
+  { id: 'mercury', name: 'Mercury', color: '#b9b3aa', about: 'small, grey, cratered' },
+  { id: 'venus',   name: 'Venus',   color: '#ebc887', about: 'veiled in yellow cloud' },
+  { id: 'mars',    name: 'Mars',    color: '#e2703f', about: 'the red planet' },
+  { id: 'jupiter', name: 'Jupiter', color: '#e0a878', about: 'the banded giant' },
+  { id: 'saturn',  name: 'Saturn',  color: '#e8cf8c', about: 'the ringed one' },
+  { id: 'uranus',  name: 'Uranus',  color: '#8fe3e8', about: 'a pale cyan ice giant' },
+  { id: 'neptune', name: 'Neptune', color: '#5b86ff', about: 'a deep blue ice giant' },
+];
+const planetOf = id => PLANET_LIST.find(p => p.id === id) || null;
+const PICK = { set: 'saturn', loc: 'uranus' };
+/* a row of planets to choose from; the one the other agent is already is greyed out */
+function planetPicker(which) {
+  const box = F(which === 'set' ? 'setPlanet' : 'locPlanet');
+  const taken = which === 'set' ? (LOCALC.planet || 'uranus') : (PLANNER.planet || 'saturn');
+  box.innerHTML = PLANET_LIST.map(p => `<button type="button" role="radio" class="pl pl-${p.id}${p.id === PICK[which] ? ' on' : ''}" data-p="${p.id}" style="--pc:${p.color}"
+    aria-checked="${p.id === PICK[which]}" ${p.id === taken ? `disabled title="${p.name} is already the ${which === 'set' ? 'coder' : 'planner'}"` : `title="${p.name}: ${p.about}"`}><i></i><b>${p.name}</b></button>`).join('');
+  for (const b of box.querySelectorAll('button')) b.onclick = () => { PICK[which] = b.dataset.p; planetPicker(which); which === 'set' ? swatch() : locSwatch(); };
+}
+
 /* ================================================================ PLANNER SETTINGS */
 function applyPlanner(p) {
   if (!p) return;
+  const was = PLANNER.planet;
   PLANNER = { ...PLANNER, ...p };
+  if ((was || 'saturn') !== (PLANNER.planet || 'saturn')) restartSolar();   // another planet: the solar view builds it afresh
   COL.claude = AGENT_COL.claude = nodes.claude.color = CORE.claude.color = PLANNER.color;
   nodes.claude.label = PLANNER.name.toUpperCase();
-  const sub = PLANNER.kind === 'cloud' ? 'cloud planner' : 'planner';
+  const sub = PLANNER.kind === 'cloud' ? 'cloud planner' : PLANNER.kind === 'opencode' ? 'OpenCode planner' : 'planner';
   if (!nodes.claude.busy && /planner|booting/.test(nodes.claude.state)) nodes.claude.state = nodes.claude.state.includes('ready') ? sub + ' · ready' : sub;
   CORE.claude.sub = sub;
   document.documentElement.style.setProperty('--claude', PLANNER.color);
   for (const e of document.querySelectorAll('.pn')) e.textContent = PLANNER.name;
   $('#prompt').placeholder = `Ask for a feature…  ${PLANNER.name} plans it, ${LOCALC.name} builds it`;
-  $('#pClaude').title = `${PLANNER.name} · ${PLANNER.kind === 'cloud' ? `${PLANNER.preset_label} · ${PLANNER.model}` : 'Claude Code CLI'}  (click to change)`;
-  $('#mCostBox').title = PLANNER.kind === 'cloud'
+  $('#pClaude').title = `${PLANNER.name} · ${PLANNER.kind === 'cloud' ? `${PLANNER.preset_label} · ${PLANNER.model}` : PLANNER.kind === 'opencode' ? `OpenCode Zen · ${PLANNER.model} (free)` : 'Claude Code CLI'}  (click to change)`;
+  $('#mCostBox').title = PLANNER.kind === 'opencode' ? 'OpenCode Zen\'s free models cost nothing.' : PLANNER.kind === 'cloud'
     ? (PLANNER.price_in || PLANNER.price_out ? 'Estimated from the $ per 1M token prices in Settings.' : 'Set $ per 1M tokens in Settings to see an estimate.')
     : 'What these Claude turns would cost on the API. A Claude subscription is not charged this; it uses your plan limits.';
 }
 let PRESETS = {}, SET_INFO = null, setKind = 'claude', forgetKey = false;
 const F = id => $('#' + id);
+/* The Settings tabs share one session: what is typed stays in its form while you move between tabs, and closing
+   Settings (Done, Esc, a click outside) saves every changed tab once. It is not saved on each keystroke because
+   saving stops a running request, and a new planner model starts a new thread. */
+const SET_TABS = ['settings', 'localSet', 'backSet', 'viewSet'];
+const CLEAN = { planner: null, build: null, local: null };   // each form as it was loaded; null = not loaded
+let setSaving = false;
+const plannerDirty = () => CLEAN.planner !== null && JSON.stringify(formBody()) !== CLEAN.planner;
+const buildDirty = () => CLEAN.build !== null && F('setBuild').value.trim() !== CLEAN.build;
+const localDirty = () => CLEAN.local !== null && JSON.stringify(locBody()) !== CLEAN.local;
+function showSetTab(id) { for (const t of SET_TABS) F(t).hidden = t !== id; for (const c of Object.values(COMBO)) c.hide(); }
+function discardSettings() {
+  if (setSaving) return;
+  CLEAN.planner = CLEAN.build = CLEAN.local = null; CAT.gen++;
+  F('setKey').value = F('locKey').value = '';
+  showSetTab('');
+}
+function plannerSwitches(b, i) {
+  return b.kind !== i.kind || (b.kind === 'opencode' ? b.model !== i.model : b.kind === 'cloud'
+    ? (b.preset !== i.preset || b.model !== i.model || (b.base_url || PRESETS[b.preset]?.base_url || '').replace(/\/$/, '') !== i.base_url)
+    : (b.claude_model || '') !== (i.claude_model || ''));
+}
+async function closeSettings() {
+  if (setSaving) return;
+  const plan = plannerDirty(), build = buildDirty(), loc = localDirty();
+  if (!plan && !build && !loc) return discardSettings();
+  const ask = [];
+  if (plan && plannerSwitches(formBody(), SET_INFO) && stream.childElementCount > 2)
+    ask.push(`Switching the planner starts a new thread (${SET_INFO.name} cannot hand its conversation to ${F('setName').value.trim() || 'the new planner'}).`);
+  if ((plan || loc) && busy) ask.push('A request is running. Saving your settings stops it first.');
+  if (ask.length && !confirm(ask.join('\n') + '\n\nSave and continue? Cancel keeps Settings open.')) return;
+  setSaving = true;
+  for (const t of SET_TABS) F(t).inert = true;
+  result('saving…'); locRes('saving…');
+  const savePlanner = async () => {
+    const r = await api('/api/planner', formBody());
+    CLEAN.planner = JSON.stringify(formBody()); applyPlanner(r.planner);
+  };
+  const saveLocal = async () => {
+    const r = await api('/api/local', locBody());
+    CLEAN.local = JSON.stringify(locBody()); applyLocal(r.local);
+  };
+  let planErr = '', locErr = '';
+  const run = async f => { try { await f(); return ''; } catch (err) { return err.message; } };
+  if (build) planErr = await run(async () => {
+    await api('/api/project_build', { project: SET_INFO.project, cmd: F('setBuild').value.trim() });
+    CLEAN.build = F('setBuild').value.trim();
+  });
+  if (plan && !planErr) planErr = await run(savePlanner);
+  if (loc) locErr = await run(saveLocal);
+  // the planner may only have clashed with the coder that was just replaced
+  if (plan && planErr && loc && !locErr && !buildDirty()) planErr = await run(savePlanner);
+  setSaving = false;
+  for (const t of SET_TABS) F(t).inert = false;
+  pollState();
+  result(planErr ? '✗ ' + planErr : '', planErr ? false : undefined);
+  locRes(locErr ? '✗ ' + locErr : '', locErr ? false : undefined);
+  if (!planErr && !locErr) return discardSettings();
+  CAT.gen++;   // a model test still running must not write over the error
+  showSetTab(planErr ? 'settings' : 'localSet');   // what could not be saved stays on screen to be fixed
+}
 async function openSettings() {
-  F('localSet').hidden = true;
+  if (plannerDirty() || buildDirty()) return showSetTab('settings');   // unsaved edits: keep them
   try { SET_INFO = await api('/api/planner'); } catch (err) { return toast(err.message); }
   PRESETS = SET_INFO.presets || {};
   F('setPreset').innerHTML = Object.entries(PRESETS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
+  CAT.gen++;
   fillSettings(SET_INFO);
-  F('settings').hidden = false;
+  CLEAN.planner = JSON.stringify(formBody()); CLEAN.build = F('setBuild').value.trim();
+  showSetTab('settings');
   F('setName').focus();
 }
-function closeSettings() { F('settings').hidden = true; }
 function setKindUI(k) {
   setKind = k; F('settings').dataset.kind = k;
   for (const b of document.querySelectorAll('#setKind button')) b.classList.toggle('on', b.dataset.kind === k);
-  F('setModel').placeholder = k === 'cloud' ? 'model id, e.g. ' + (PRESETS[F('setPreset').value]?.model || '') : 'empty = Claude Code default';
+  F('setModel').placeholder = k === 'cloud' ? 'model id, e.g. ' + (PRESETS[F('setPreset').value]?.model || '')
+    : k === 'opencode' ? 'pick one of OpenCode Zen\'s free models' : 'empty = Claude Code default';
+  if (k === 'opencode') {   // Zen's free models, no key: the list is fixed
+    CAT.list = (SET_INFO?.opencode_models || []).map(m => ({ ...m, free: 'yes', tools: true }));
+    CAT.loaded = true; renderCatalog();
+    if (SET_INFO && !SET_INFO.opencode_ok) result('opencode is not installed: run  npm i -g opencode-ai  first.', false);
+  }
 }
 function fillSettings(i) {
   forgetKey = false;
   setKindUI(i.kind);
-  F('setPreset').value = i.preset in PRESETS ? i.preset : 'openai';
+  F('setPreset').value = i.preset in PRESETS ? i.preset : Object.keys(PRESETS)[0];   // only free providers are listed
   F('setName').value = i.name; F('setColor').value = i.color;
+  PICK.set = planetOf(i.planet) ? i.planet : 'saturn'; planetPicker('set');
   F('setBase').value = i.kind === 'cloud' ? i.base_url : (PRESETS[F('setPreset').value]?.base_url || '');
-  F('setModel').value = i.kind === 'cloud' ? i.model : (i.claude_model || '');
+  F('setModel').value = i.kind === 'cloud' || i.kind === 'opencode' ? i.model : (i.claude_model || '');
   F('setEnv').value = i.key_env || ''; F('setPin').value = i.price_in || ''; F('setPout').value = i.price_out || '';
   F('setKey').value = '';
   F('setBuild').value = i.build_after || '';
@@ -2231,6 +2716,7 @@ function fillSettings(i) {
   F('setBuild').disabled = !i.project;
   keyHint(i.key_set && F('setPreset').value === i.preset, i.key_source);
   result('');
+  if (i.kind === 'opencode') setKindUI('opencode'); else seedCatalog();
   swatch();
 }
 function keyHint(set, source) {
@@ -2244,22 +2730,25 @@ function applyPreset(k) {
   F('setName').value = p.name || 'Cloud AI'; F('setColor').value = p.color || '#f5c84c';
   F('setBase').value = p.base_url || ''; F('setModel').value = p.model || ''; F('setEnv').value = p.key_env || '';
   F('setModels').innerHTML = ''; CAT.list = []; CAT.note = ''; CAT.gen++; F('setFreeNote').textContent = '';
+  seedCatalog();
   const same = SET_INFO && SET_INFO.kind === 'cloud' && SET_INFO.preset === k;
   keyHint(same ? SET_INFO.key_set : false, same ? SET_INFO.key_source : '');
   setKindUI(setKind); swatch();
 }
 function swatch() {
+  const pl = planetOf(PICK.set); if (pl) F('setColor').value = pl.color;   // the colour follows the planet
   F('setSwatch').style.setProperty('--sw', F('setColor').value);
-  F('setSwatch').querySelector('b').textContent = F('setName').value || '…';
+  F('setSwatch').querySelector('b').textContent = `${F('setName').value || '…'}${pl ? ' · ' + pl.name : ''}`;
 }
 function result(text, ok) { const r = F('setRes'); r.textContent = text; r.className = 'mres' + (ok === true ? ' ok' : ok === false ? ' bad' : ''); }
 function formBody() {
-  const b = { kind: setKind, name: F('setName').value.trim(), color: F('setColor').value };
+  const b = { kind: setKind, name: F('setName').value.trim(), color: F('setColor').value, planet: PICK.set };
   if (setKind === 'cloud') Object.assign(b, {
     preset: F('setPreset').value, base_url: F('setBase').value.trim(), model: F('setModel').value.trim(),
     key_env: F('setEnv').value.trim(), api_key: F('setKey').value.trim(), price_in: F('setPin').value, price_out: F('setPout').value,
     clear_key: forgetKey && !F('setKey').value.trim(),
   });
+  else if (setKind === 'opencode') b.model = F('setModel').value.trim();
   else b.claude_model = F('setModel').value.trim();
   return b;
 }
@@ -2268,25 +2757,33 @@ for (const b of document.querySelectorAll('#setKind button')) b.onclick = () => 
   setKindUI(b.dataset.kind);
   if (b.dataset.kind === SET_INFO.kind) return fillSettings(SET_INFO);   // back to what is saved
   if (b.dataset.kind === 'cloud') applyPreset(F('setPreset').value);
-  else { F('setName').value = 'Claude'; F('setColor').value = '#ff8a4c'; F('setModel').value = SET_INFO.claude_model || ''; swatch(); }
+  else if (b.dataset.kind === 'opencode') {
+    const ms = SET_INFO.opencode_models || [], pick = ms.find(m => m.role === 'planner') || ms[0];
+    F('setName').value = 'OpenCode'; F('setColor').value = '#c084fc'; F('setModel').value = pick?.id || ''; swatch();
+  } else { F('setName').value = 'Claude'; F('setColor').value = '#ff8a4c'; F('setModel').value = SET_INFO.claude_model || ''; swatch(); }
 };
 F('setPreset').onchange = () => applyPreset(F('setPreset').value);
 F('setName').oninput = F('setColor').oninput = swatch;
-F('setForget').onclick = () => { forgetKey = true; F('setKey').value = ''; F('setKey').placeholder = 'saved key will be forgotten on Save'; F('setForget').hidden = true; };
-F('setCancel').onclick = closeSettings;
+F('setForget').onclick = () => { forgetKey = true; F('setKey').value = ''; F('setKey').placeholder = 'saved key will be forgotten when Settings closes'; F('setForget').hidden = true; };
+F('setCancel').onclick = discardSettings;
 F('settings').addEventListener('mousedown', ev => { if (ev.target === F('settings')) closeSettings(); });
 document.addEventListener('keydown', ev => {
   if (ev.key !== 'Escape') return;
-  if (!F('settings').hidden) closeSettings();
-  if (!F('localSet').hidden) F('localSet').hidden = true;
-  if (!F('reader').hidden) F('reader').hidden = true;
+  if (!F('reader').hidden) F('reader').hidden = true;   // it can lie on top of Settings
+  else if (SET_TABS.some(t => !F(t).hidden)) closeSettings();
 });
 /* model list: free models that take this app's requests (tools + streaming), each tested once with a tiny call */
 const CAT = { list: [], gen: 0, note: '' };
-F('setFreeOnly').checked = localStorage.getItem('freeOnly') !== '0';
+F('setFreeOnly').checked = true; F('setFreeOnly').closest('label').hidden = true;   // the list is always the curated free models
+// the provider's curated free models, before Load list asks the provider which of them it still serves
+function seedCatalog() {
+  CAT.list = (PRESETS[F('setPreset').value]?.free_models || []).map(m => ({ ...m, free: 'yes', tools: true, test: true }));
+  CAT.loaded = false;
+  renderCatalog();
+}
 const catOk = m => (m.free === 'yes' || m.free === 'plan') && m.tools !== false && !(m.check && m.check.ok === false);
 function catBadge(m) {
-  const price = m.free === 'yes' ? 'free' : m.free === 'plan' ? 'free plan' : m.free === 'no' ? 'paid' : 'price unknown';
+  const price = (m.role ? m.role + ' · ' : '') + (m.free === 'yes' ? 'free' : m.free === 'plan' ? 'free plan' : m.free === 'no' ? 'paid' : 'price unknown');
   if (m.tools === false) return `${price} · no tool calls`;
   if (m.check?.ok) return `${price} · works ✓`;
   if (m.check && m.check.ok === false) return `${price} · ✗ ${m.check.error}`;
@@ -2295,9 +2792,9 @@ function catBadge(m) {
   return m.test ? `${price} · waiting to test` : price;
 }
 function renderCatalog() {
-  const only = F('setFreeOnly').checked;
-  const shown = CAT.list.filter(m => !only || catOk(m));
-  F('setModels').innerHTML = shown.map(m => `<option value="${esc(m.id)}">${esc(catBadge(m))}</option>`).join('');
+  const only = false;   // every curated model is shown, a failed test marked on it
+  const shown = CAT.list;
+  F('setModels').innerHTML = shown.map(m => `<option value="${esc(m.id)}">${esc(catBadge(m) + (m.note ? ' · ' + m.note : ''))}</option>`).join('');
   const left = CAT.list.filter(m => m.test && !m.check && !m.busy).length;
   const good = CAT.list.filter(m => catOk(m) && m.check?.ok).length;
   const hidden = CAT.list.length - shown.length;
@@ -2305,13 +2802,13 @@ function renderCatalog() {
   result(!CAT.list.length ? '' : (CAT.daily ? `Not all tested: the provider's daily free limit is used up (${CAT.daily}). ` : '') + (only
     ? `${shown.length} free model${shown.length === 1 ? '' : 's'} listed (${good} tested and working${left ? `, testing ${left} more…` : ''}). `
       + `${hidden} hidden: paid, no tool calls, or failed the test.`
-    : `${CAT.list.length} models${left ? ` · testing ${left} free ones…` : ''}.`), !CAT.daily);
+    : `${CAT.list.length} free model${CAT.list.length === 1 ? '' : 's'}${good ? ` · ${good} tested and working` : ''}${CAT.loaded ? (left ? ` · testing ${left} more…` : '') : ' · press Load list to check them with your key'}.`), !CAT.daily);
   COMBO.set.refresh();
 }
 async function testCatalog(gen) {
   const queue = CAT.list.filter(m => m.test && !m.check);
   const worker = async () => {
-    while (queue.length && gen === CAT.gen && !F('settings').hidden) {
+    while (queue.length && gen === CAT.gen) {
       const m = queue.shift(); m.testing = true; renderCatalog();
       try {
         const r = await api('/api/planner/probe', { ...formBody(), model: m.id });
@@ -2337,7 +2834,7 @@ F('setLoad').onclick = async () => {
     const r = await api('/api/planner/models', formBody());
     if (gen !== CAT.gen) return;
     CAT.list = r.catalog || (r.models || []).map(id => ({ id, free: '?', tools: null, test: false }));
-    CAT.daily = '';
+    CAT.daily = ''; CAT.loaded = true;
     CAT.note = r.free_note || '';
     renderCatalog();
     if (CAT.list.length) { F('setModel').focus(); COMBO.set.show(true); }
@@ -2345,40 +2842,24 @@ F('setLoad').onclick = async () => {
   } catch (err) { result(err.message, false); }
 };
 F('setTest').onclick = async () => {
-  result(setKind === 'cloud' ? `sending a test message to ${F('setModel').value}…` : 'checking the Claude CLI sign-in…');
+  result(setKind !== 'claude' ? `sending a test message to ${F('setModel').value}…` : 'checking the Claude CLI sign-in…');
   F('setTest').disabled = true;
   try {
     const r = await api('/api/planner/test', formBody());
-    result(setKind === 'cloud' ? `✓ ${F('setName').value} answered "${r.reply}" in ${(r.ms / 1000).toFixed(1)}s` : `✓ ${r.reply}`, true);
+    result(setKind !== 'claude' ? `✓ ${F('setName').value} answered "${r.reply}" in ${(r.ms / 1000).toFixed(1)}s` : `✓ ${r.reply}`, true);
   } catch (err) { result('✗ ' + err.message, false); }
   F('setTest').disabled = false;
 };
-F('setForm').addEventListener('submit', async ev => {
-  ev.preventDefault();
-  const b = formBody(), i = SET_INFO;
-  const switching = b.kind !== i.kind || (b.kind === 'cloud'
-    ? (b.preset !== i.preset || b.model !== i.model || (b.base_url || PRESETS[b.preset]?.base_url || '').replace(/\/$/, '') !== i.base_url)
-    : (b.claude_model || '') !== (i.claude_model || ''));
-  if (switching && stream.childElementCount > 2 && !confirm(`Switching the planner starts a new thread (${i.name} cannot hand its conversation to ${b.name}).${busy ? ' The running request is stopped first.' : ''} Continue?`)) return;
-  if (!switching && busy && !confirm('A request is running. Saving stops it first. Continue?')) return;
-  F('setSave').disabled = true;
-  try {
-    if (i.project && F('setBuild').value.trim() !== (i.build_after || '')) {
-      await api('/api/project_build', { project: i.project, cmd: F('setBuild').value.trim() });
-      i.build_after = F('setBuild').value.trim();
-    }
-    const r = await api('/api/planner', b);
-    applyPlanner(r.planner); closeSettings(); pollState();
-  } catch (err) { result('✗ ' + err.message, false); }
-  F('setSave').disabled = false;
-});
+F('setForm').addEventListener('submit', ev => { ev.preventDefault(); closeSettings(); });
 $('#btnSettings').onclick = openSettings;
 $('#pClaude').onclick = openSettings;
 
 /* ================================================================ LOCAL CODER SETTINGS */
 function applyLocal(l) {
   if (!l) return;
+  const was = LOCALC.planet;
   LOCALC = { ...LOCALC, ...l };
+  if ((was || 'uranus') !== (LOCALC.planet || 'uranus')) restartSolar();
   COL.local = AGENT_COL.local = nodes.local.color = CORE.local.color = LOCALC.color || '#2ff3e0';
   nodes.local.label = (LOCALC.name || 'Local').toUpperCase();
   document.documentElement.style.setProperty('--local', COL.local);
@@ -2391,67 +2872,206 @@ function locModeUI(m) {
   locMode = m; F('localSet').dataset.mode = m;
   for (const b of document.querySelectorAll('#locMode button')) b.classList.toggle('on', b.dataset.mode === m);
   if (m === 'atomic' && !F('locApi').value) F('locApi').value = 'http://127.0.0.1:1337/v1';
-  if (m === 'server' && (!F('locApi').value || /:1337\/v1$/.test(F('locApi').value))) F('locApi').value = 'http://127.0.0.1:11434/v1';
+  if (m === 'server' && (!F('locApi').value || /:1337\/v1$/.test(F('locApi').value) || !/127\.0\.0\.1|localhost/.test(F('locApi').value)))
+    F('locApi').value = 'http://127.0.0.1:11434/v1';
+  if (m === 'cloud' && (!F('locApi').value || /127\.0\.0\.1|localhost/.test(F('locApi').value)))
+    locPreset(F('locPreset').value && F('locPreset').value !== 'custom' ? F('locPreset').value : 'nvidia', true);
+  if (m === 'cloud') locNotPlanner();
+  if (m === 'cloud') locFreeList(F('locPreset').value);   // the curated free models
+  else F('locModels').innerHTML = '';
+}
+// cloud coder: picking a provider fills its URL (and its default model when the field holds a local one)
+function locPreset(id, fillModel) {
+  const ps = LOC_INFO?.presets || {}, p = ps[id] || {};
+  F('locPreset').value = id;
+  if (id !== 'custom') F('locApi').value = p.base_url || '';
+  // a model this provider does not offer for free is replaced by its default free one
+  const known = Object.values(ps).some(x => x.model === F('locModel').value) || (ps[id] && !(p.free_models || []).some(m => m.id === F('locModel').value));
+  if (fillModel || known || !F('locModel').value || /inkling|gguf|atomicchat/i.test(F('locModel').value)) F('locModel').value = id === 'custom' ? '' : (p.model || '');
+  const saved = LOC_INFO && LOC_INFO.preset === id && LOC_INFO.key_set;
+  const shared = (LOC_INFO?.planner_keys || []).includes(id);
+  F('locKey').value = '';
+  F('locKey').placeholder = saved || shared ? '•••••••• saved (leave empty to keep)' : (p.key_env ? `paste the key (or set ${p.key_env})` : 'paste the key');
+  F('locKeyHint').textContent = id === 'custom' ? 'Kept for the coder only.' : 'One key per provider, shared with the planner.';
+  F('locKey').disabled = !!p.no_key;   // OpenCode Zen's free models need no key
+  if (p.no_key) { F('locKey').placeholder = 'no key needed'; F('locKeyHint').textContent = 'Runs through OpenCode itself: no account or key.'; }
+  locFreeList(id);
+}
+// the provider's curated free models (coder-grade first), never the planner's own model
+function locFreeList(id, ids) {
+  const pl = LOC_INFO?.planner, base = (LOC_INFO?.presets?.[id]?.base_url || '').toLowerCase();
+  const free = LOC_INFO?.presets?.[id]?.free_models || [];
+  const list = [...free.filter(m => m.role === 'coder'), ...free.filter(m => m.role !== 'coder')]
+    .filter(m => !ids || ids.includes(m.id))
+    .filter(m => !((pl?.kind === 'cloud' || pl?.kind === 'opencode') && (pl.base_url || '').toLowerCase() === base && (pl.model || '').toLowerCase() === m.id.toLowerCase()));
+  F('locModels').innerHTML = list.map(m => `<option value="${esc(m.id)}">${esc(`${m.role} · ${m.note}`)}</option>`).join('');
 }
 function locRes(text, ok) { const r = F('locRes'); r.textContent = text; r.className = 'mres' + (ok === true ? ' ok' : ok === false ? ' bad' : ''); }
-function locSwatch() { F('locSwatch').style.setProperty('--sw', F('locColor').value); F('locSwatch').querySelector('b').textContent = F('locName').value || '…'; }
+function locSwatch() {
+  const pl = planetOf(PICK.loc); if (pl) F('locColor').value = pl.color;   // the colour follows the planet
+  F('locSwatch').style.setProperty('--sw', F('locColor').value);
+  F('locSwatch').querySelector('b').textContent = `${F('locName').value || '…'}${pl ? ' · ' + pl.name : ''}`;
+}
+// the planner as it stands in its tab, saved or not: the coder must differ from that one
+function locPlannerNote() {
+  if (plannerDirty()) {
+    const b = formBody(), preset = b.kind === 'opencode' ? 'zen' : b.preset || '';
+    LOC_INFO.planner = { ...LOC_INFO.planner, kind: b.kind, preset, model: b.model || '', base_url: (b.base_url || LOC_INFO.presets?.[preset]?.base_url || '').replace(/\/+$/, '') };
+  }
+  const p = LOC_INFO.planner, pp = p?.kind === 'cloud' || p?.kind === 'opencode' ? p.preset : '';
+  F('locPlanner').textContent = pp ? `The planner is ${LOC_INFO.presets?.[pp]?.label || pp} · ${p.model}. The coder must be a different cloud AI (another model, or another provider).` : '';
+  return pp;
+}
 async function openLocal() {
+  if (localDirty()) {   // unsaved edits: keep them
+    const was = JSON.stringify(LOC_INFO.planner);
+    locPlannerNote();
+    if (locMode === 'cloud' && JSON.stringify(LOC_INFO.planner) !== was) locFreeList(F('locPreset').value);
+    return showSetTab('localSet');
+  }
   try { LOC_INFO = await api('/api/local'); } catch (err) { return toast(err.message); }
-  const i = LOC_INFO;
-  F('settings').hidden = true;
+  const i = LOC_INFO, pp = locPlannerNote();
   F('locName').value = i.name || 'Inkling'; F('locColor').value = i.color || '#2ff3e0';
+  PICK.loc = planetOf(i.planet) ? i.planet : 'uranus'; planetPicker('loc');
   F('locGguf').value = i.gguf || ''; F('locExe').value = i.llama_server || '';
   F('locPort').value = i.port || 1337; F('locCtx').value = i.context || '';
   F('locArgs').value = (i.args || []).join(' ') === (i.default_args || []).join(' ') ? '' : (i.args || []).join(' ');
   F('locArgs').placeholder = (i.default_args || []).join(' ');
   F('locApi').value = i.api || ''; F('locModel').value = i.model || '';
+  F('locPreset').innerHTML = Object.entries(i.presets || {}).map(([k, p]) => `<option value="${esc(k)}">${esc(p.label || k)}</option>`).join('');
+  // a coder that is not cloud yet starts on a provider that already has a key (NVIDIA first)
+  // ...and never the planner's provider when another one has a key: the coder is a separate cloud AI
+  const keyed = (i.planner_keys || []).filter(k => k !== pp);
+  const free = Object.keys(i.presets || {}), kfree = keyed.filter(k => free.includes(k));
+  F('locPreset').value = i.mode === 'cloud' && free.includes(i.preset) ? i.preset : (kfree.includes('nvidia') ? 'nvidia' : kfree[0] || (pp === 'nvidia' ? 'openrouter' : 'nvidia'));
+  if (i.mode === 'cloud') { const m = F('locModel').value; locPreset(F('locPreset').value); F('locModel').value = m; F('locApi').value = i.api || F('locApi').value; }
   F('locGgufs').innerHTML = (i.detected_models || []).map(m => `<option value="${esc(m.path)}">${esc(m.id)}</option>`).join('');
   F('locExes').innerHTML = (i.detected_servers || []).map(p => `<option value="${esc(p)}">`).join('');
   locModeUI(i.mode || 'llama'); locSwatch(); locRes('');
-  F('localSet').hidden = false;
+  CLEAN.local = JSON.stringify(locBody());
+  showSetTab('localSet');
 }
 function locBody() {
-  return { mode: locMode, name: F('locName').value.trim(), color: F('locColor').value, gguf: F('locGguf').value.trim(),
+  return { mode: locMode, name: F('locName').value.trim(), color: F('locColor').value, planet: PICK.loc, gguf: F('locGguf').value.trim(),
     llama_server: F('locExe').value.trim(), port: F('locPort').value, context: F('locCtx').value, args: F('locArgs').value,
-    api: F('locApi').value.trim(), model: F('locModel').value.trim() };
+    api: F('locApi').value.trim(), model: F('locModel').value.trim(), preset: F('locPreset').value, api_key: F('locKey').value.trim() };
 }
+// same provider as the planner: the preset's default model may be the planner's own, so empty the field
+function locNotPlanner() {
+  const pl = LOC_INFO?.planner;
+  if (pl?.kind !== 'cloud' && pl?.kind !== 'opencode') return;
+  const same = (F('locApi').value || '').replace(/\/+$/, '').toLowerCase() === (pl.base_url || '').toLowerCase();
+  if (same && F('locModel').value.trim().toLowerCase() === (pl.model || '').toLowerCase()) {
+    F('locModel').value = '';
+    locRes(`That model is the planner. Press Load list and pick another one.`);
+  }
+}
+F('locPreset').onchange = () => { locPreset(F('locPreset').value); locNotPlanner(); };
 for (const b of document.querySelectorAll('#locMode button')) b.onclick = () => locModeUI(b.dataset.mode);
 F('locName').oninput = F('locColor').oninput = locSwatch;
 F('locGguf').addEventListener('change', () => {   // picking a detected model fills in its name
   const m = (LOC_INFO?.detected_models || []).find(x => x.path === F('locGguf').value);
   if (m) F('locModel').value = m.id;
 });
-F('locCancel').onclick = () => { F('localSet').hidden = true; };
-F('localSet').addEventListener('mousedown', ev => { if (ev.target === F('localSet')) F('localSet').hidden = true; });
+F('locCancel').onclick = discardSettings;
+F('localSet').addEventListener('mousedown', ev => { if (ev.target === F('localSet')) closeSettings(); });
 F('locLoad').onclick = F('locTest').onclick = async ev => {
   const testing = ev.currentTarget === F('locTest');
   locRes(testing ? `asking ${F('locModel').value || 'the model'} for a one-word reply…` : 'asking the server for its models…');
   try {
-    const r = await api('/api/local/test', locBody());
-    F('locModels').innerHTML = (r.models || []).map(m => `<option value="${esc(m)}">`).join('');
+    const r = await api('/api/local/test', { ...locBody(), probe: testing });
+    if (locMode === 'cloud') locFreeList(F('locPreset').value, r.models || []);
+    else F('locModels').innerHTML = (r.models || []).map(m => `<option value="${esc(m)}">`).join('');
     if (!testing && (r.models || []).length) { F('locModel').focus(); COMBO.loc.show(true); }
-    locRes(testing ? `✓ answered "${r.reply}" in ${(r.ms / 1000).toFixed(1)}s · models: ${(r.models || []).join(', ')}` : `${(r.models || []).length} model(s): ${(r.models || []).join(', ')}`, true);
+    const cloudList = locMode === 'cloud' ? ' free model(s) from the curated list' : ' model(s)';
+    locRes(testing ? `✓ answered "${r.reply}" in ${(r.ms / 1000).toFixed(1)}s` + (locMode === 'cloud' ? ' with tools: it can edit files' : ` · models: ${(r.models || []).join(', ')}`)
+      : `${(r.models || []).length}${cloudList}` + (locMode === 'cloud' ? '' : `: ${(r.models || []).join(', ')}`), true);
   } catch (err) { locRes('✗ ' + err.message, false); }
 };
-F('locForm').addEventListener('submit', async ev => {
-  ev.preventDefault();
-  if (busy && !confirm('A request is running. Saving stops it first. Continue?')) return;
-  F('locSave').disabled = true;
-  try {
-    const r = await api('/api/local', locBody());
-    applyLocal(r.local); F('localSet').hidden = true; pollState();
-  } catch (err) { locRes('✗ ' + err.message, false); }
-  F('locSave').disabled = false;
+F('locForm').addEventListener('submit', ev => { ev.preventDefault(); closeSettings(); });
+/* ---- backups tab: every change is saved right away */
+let BACK = null;
+function renderBackups() {
+  F('backAuto').checked = BACK.auto;
+  F('backQuota').innerHTML = BACK.quotas.map(q => `<div class="bquota ${q.used >= 1 ? 'out' : q.used >= .8 ? 'low' : ''}">${esc(q.name)}: ${Math.round(q.used * 100)}% of the ${esc(q.label)} used · resets ${esc(q.resets)}<div class="bar"><i style="width:${Math.min(100, q.used * 100)}%"></i></div></div>`).join('')
+    + '<div class="bquota hint">Only Claude and OpenRouter say how much is left. The others are noticed when they refuse.</div>';
+  F('backLists').innerHTML = ['planner', 'coder'].map(role => {
+    const r = BACK.roles[role];
+    const sub = r.local ? 'The coder runs on your own server: it is never swapped for a cloud model by itself.'
+      : `Now: ${r.current}` + (r.home ? ` · standing in for ${r.home}, back ${r.home_back}` : '') + (r.next ? ` · next: ${r.next}` : ' · no backup is ready');
+    return `<div class="blist"><b>${role === 'planner' ? 'Planner' : 'Coder'}</b><span class="hint">${esc(sub)}</span>` + (r.local ? '' : r.list.map((c, i) =>
+      `<div class="bitem${c.on ? '' : ' off'}" title="${esc(c.note)}"><input type="checkbox" aria-label="Use ${esc(c.label)}" data-role="${role}" data-id="${esc(c.id)}" ${c.on ? 'checked' : ''}>
+        <span class="nm">${esc(c.label)}</span><span class="st ${c.current ? 'cur' : c.why ? '' : 'ok'}">${esc(c.current ? 'in use' : c.why || 'ready')}</span>
+        <button type="button" data-up="${i}" data-role="${role}" title="Use earlier" aria-label="Move ${esc(c.label)} up" ${i ? '' : 'disabled'}>↑</button></div>`).join('')) + '</div>';
+  }).join('');
+}
+async function saveBackups(b) {
+  try { BACK = await api('/api/backup', b); F('backRes').textContent = ''; F('backRes').className = 'mres'; }
+  catch (err) { F('backRes').textContent = '✗ ' + err.message; F('backRes').className = 'mres bad'; }
+  renderBackups();
+}
+async function openBackups() {
+  try { BACK = await api('/api/backup'); } catch (err) { return toast(err.message); }
+  F('backRes').textContent = ''; renderBackups(); showSetTab('backSet');
+}
+F('backAuto').onchange = ev => saveBackups({ auto: ev.target.checked });
+F('backLists').addEventListener('change', ev => {
+  const { role, id } = ev.target.dataset; if (!id) return;
+  saveBackups({ role, off: BACK.roles[role].list.filter(c => c.id === id ? !ev.target.checked : !c.on).map(c => c.id) });
 });
-for (const b of document.querySelectorAll('.mtabs [data-go]')) b.onclick = () => b.dataset.go === 'local' ? openLocal() : (F('localSet').hidden = true, openSettings());
+F('backLists').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-up]'); if (!b) return;
+  const ids = BACK.roles[b.dataset.role].list.map(c => c.id), i = +b.dataset.up;
+  [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+  saveBackups({ role: b.dataset.role, order: ids });
+});
+F('backClear').onclick = () => saveBackups({ action: 'clear' });
+F('backView').onclick = openHandover;
+F('backDone').onclick = closeSettings;
+F('backSet').addEventListener('mousedown', ev => { if (ev.target === F('backSet')) closeSettings(); });
+
+for (const b of document.querySelectorAll('.mtabs [data-go]')) b.onclick = () => {
+  ({ planner: openSettings, local: openLocal, backup: openBackups, view: openView })[b.dataset.go]();
+};
 $('#pLocal').onclick = openLocal;
 
-$('#btnTheme').onclick = () => {
-  const d = document.documentElement;
-  d.dataset.theme = d.dataset.theme === 'plaster' ? 'hall' : 'plaster';
-  try { localStorage.setItem('to-theme', d.dataset.theme); } catch { }
-  readTheme();
-};
+/* mood of the classic graph: hall (warm dark) or plaster (light); the header button flips it */
+const THEMES = ['hall', 'plaster'];
+function setTheme(t) {
+  document.documentElement.dataset.theme = THEMES.includes(t) ? t : 'hall';
+  try { localStorage.setItem('to-theme', document.documentElement.dataset.theme); } catch { }
+  readTheme(); viewUI();
+}
+$('#btnTheme').onclick = () => setTheme(document.documentElement.dataset.theme === 'plaster' ? 'hall' : 'plaster');
+/* view (Settings > Appearance): the classic graph or the 3D solar system (static/solar.js), which brings its
+   own black-and-white look for the whole app */
+function setView(v) {
+  document.documentElement.dataset.view = v === 'solar' ? 'solar' : 'graph';
+  try { localStorage.setItem('to-view', document.documentElement.dataset.view); } catch { }
+  syncStyle(); viewUI();
+}
+function viewUI() {
+  const d = document.documentElement.dataset, solar = d.view === 'solar';
+  for (const b of F('viewMode').children) b.classList.toggle('on', b.dataset.view === (solar ? 'solar' : 'graph'));
+  for (const b of F('viewMood').children) { b.classList.toggle('on', b.dataset.theme === (d.theme || 'hall')); b.disabled = solar; }
+  F('viewMood').classList.toggle('off', solar);
+  F('viewMoodHint').textContent = solar ? 'the solar system has its own black-and-white look' : 'also the sun button in the header';
+}
+function openView() {
+  viewUI(); flagUI(); showSetTab('viewSet');
+}
+/* the flag the astronauts plant: the picker lives in flags.js; the solar view repaints on its 'to-flag' event */
+let FLAGS = null;
+async function flagUI() {
+  FLAGS ||= import('./flags.js').then(m => m.createPicker({
+    seen: F('flagSeen'), button: F('flagBtn'), name: F('flagName'), panel: F('flagPanel'), find: F('flagFind'),
+    regions: F('flagRegion'), letters: F('flagLetter'), grid: F('flagGrid'), count: F('flagCount'), note: F('flagNote'), file: F('flagFile') }));
+  const picker = await FLAGS; picker.open(false); picker.refresh();
+}
+for (const b of F('viewMode').children) b.onclick = () => setView(b.dataset.view);
+for (const b of F('viewMood').children) b.onclick = () => setTheme(b.dataset.theme);
+F('viewDone').onclick = closeSettings;
+F('viewSet').addEventListener('mousedown', ev => { if (ev.target === F('viewSet')) closeSettings(); });
 /* ---- model pickers: a scrollable drop-down list in place of the browser's <datalist> popup
    (Electron's datalist popup is short and cannot be scrolled). The <datalist> stays the source of the options. */
 function combo(input, listEl, emptyText) {
@@ -2516,10 +3136,16 @@ function combo(input, listEl, emptyText) {
 }
 const COMBO = {
   set: combo(F('setModel'), F('setModels'), () => !CAT.list.length ? 'No list yet: press Load list to ask the provider for its models.'
-    : `No free model here works with this app. ${CAT.note} Untick "Only free models" to see them all.`),
+    : `No free model of this provider is listed. ${CAT.note}`),
   loc: combo(F('locModel'), F('locModels'), 'No list yet: press Load list to ask the server for its models.'),
   gguf: combo(F('locGguf'), F('locGgufs'), 'No .gguf model files found. Type the full path of one.'),
 };
+
+// appearance and sound are shared by all project tabs: follow a change made in another one
+addEventListener('storage', ev => {
+  if (ev.key === 'to-theme' && ev.newValue) setTheme(ev.newValue);
+  if (ev.key === 'to-view' && ev.newValue) setView(ev.newValue);
+});
 
 // desktop window: no Windows title bar, so the top bar drags the window and has its own X (and minimise)
 if (window.desktop) {
@@ -2533,6 +3159,40 @@ if (window.desktop) {
 if (window.__BOOT__) { applyPlanner(window.__BOOT__.planner); applyLocal(window.__BOOT__.local); }
 readTheme();
 layout();
-requestAnimationFrame(frame);
-pollState().then(connect);
+syncStyle();
+paced(frame);
+pollState().then(connect).then(() => askKeys(false));
+
+/* ================================================================ API KEYS (asked when the app opens)
+   The providers the planner and coder run on. Shown at start until the keys are confirmed once, and again
+   whenever a key is missing or the provider rejects it. A typed key is checked with the provider before saving. */
+async function askKeys(force) {
+  let r;
+  try { r = await api('/api/keys'); } catch { return; }
+  const keys = r.keys || [];
+  const need = keys.filter(k => k.status === 'missing' || k.status === 'rejected');
+  if (!keys.length || (!force && r.confirmed && !need.length)) return;
+  const st = k => k.status === 'ok' ? `saved ✓ works (${k.source}): leave empty to keep it`
+    : k.status === 'rejected' ? `saved key REJECTED: ${k.error}` : k.status === 'unchecked' ? `saved (${k.source}); could not check it now`
+    : 'no key yet: paste it here';
+  F('keysList').innerHTML = keys.map(k => `<label class="f wide">${esc(k.label)} · for the ${esc(k.roles.join(' and '))}
+      <input type="password" data-preset="${esc(k.preset)}" spellcheck="false" autocomplete="new-password" placeholder="${esc(st(k))}"${k.status === 'ok' ? '' : ' required'}>
+      <span class="hint">${esc(k.hint)} ${k.url ? `Get one at <a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.url.replace(/^https:\/\//, ''))}</a>.` : ''}${k.key_env ? ` Or set ${esc(k.key_env)}.` : ''}</span></label>`).join('');
+  F('keysRes').textContent = ''; F('keysRes').className = 'mres';
+  F('keysSet').hidden = false;
+  F('keysList').querySelector('input[required]')?.focus();
+}
+F('keysLater').onclick = () => { F('keysSet').hidden = true; };
+F('keysForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const keys = {};
+  for (const i of F('keysList').querySelectorAll('input')) if (i.value.trim()) keys[i.dataset.preset] = i.value.trim();
+  F('keysSave').disabled = true;
+  F('keysRes').textContent = 'checking the keys with each provider…'; F('keysRes').className = 'mres';
+  try {
+    await api('/api/keys', { keys });
+    F('keysSet').hidden = true; toast('API keys saved and accepted.'); pollState();
+  } catch (err) { F('keysRes').textContent = '✗ ' + err.message; F('keysRes').className = 'mres bad'; }
+  F('keysSave').disabled = false;
+});
 setInterval(pollState, 8000);
